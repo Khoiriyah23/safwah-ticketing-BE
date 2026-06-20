@@ -1,0 +1,180 @@
+const Ticket = require('../models/Ticket')
+const Event = require('../models/Event')
+
+// @route   POST /api/tickets/check-in
+// @desc    Validate and check in a ticket at the event gate.
+//          Called by the organizer's phone camera after scanning the QR code.
+//          Only the event organizer or an admin can check in tickets.
+// Requires: protect middleware (req.user must exist)
+//
+// Body shape:
+// { ticketCode: "uuid-from-qr-code", eventId: "..." }
+const checkIn = async (req, res, next) => {
+  try {
+    const { ticketCode, eventId } = req.body
+
+    if (!ticketCode || !eventId) {
+      return res.status(400).json({
+        success: false,
+        message: 'ticketCode and eventId are required',
+      })
+    }
+
+    // Step 1 — confirm the event exists and that this user is the organizer
+    const event = await Event.findById(eventId)
+
+    if (!event) {
+      return res.status(404).json({
+        success: false,
+        message: 'Event not found',
+      })
+    }
+
+    const isOrganizer = event.organizer.toString() === req.user._id.toString()
+    const isAdmin = req.user.role === 'admin'
+
+    if (!isOrganizer && !isAdmin) {
+      return res.status(403).json({
+        success: false,
+        valid: false,
+        message: 'Only the event organizer can check in tickets',
+      })
+    }
+
+    // Step 2 — look up the ticket by its code (fast — indexed)
+    const ticket = await Ticket.findOne({ ticketCode })
+
+    if (!ticket) {
+      return res.status(404).json({
+        success: false,
+        valid: false,
+        message: 'Invalid ticket — QR code not found',
+      })
+    }
+
+    // Step 3 — confirm this ticket is for the right event
+    if (ticket.event.toString() !== eventId) {
+      return res.status(400).json({
+        success: false,
+        valid: false,
+        message: 'This ticket is for a different event',
+      })
+    }
+
+    // Step 4 — check the ticket status
+    if (ticket.status === 'cancelled' || ticket.status === 'refunded') {
+      return res.status(400).json({
+        success: false,
+        valid: false,
+        message: 'This ticket has been ' + ticket.status,
+      })
+    }
+
+    // Step 5 — most important check: has this ticket already been scanned?
+    if (ticket.isCheckedIn) {
+      return res.status(409).json({
+        success: false,
+        valid: false,
+        alreadyUsed: true,
+        message: 'Ticket already used',
+        checkedInAt: ticket.checkedInAt,
+        buyer: ticket.buyerSnapshot,
+        tier: ticket.tierSnapshot.name,
+      })
+    }
+
+    // Step 6 — atomically mark as checked in
+    // Same pattern as checkout: the condition + update happen in one operation
+    // so two simultaneous scans of the same QR at different gates both succeed
+    const checkedIn = await Ticket.findOneAndUpdate(
+      { _id: ticket._id, isCheckedIn: false },
+      {
+        isCheckedIn: true,
+        checkedInAt: new Date(),
+        checkedInBy: req.user._id,
+        status: 'used',
+      },
+      { new: true }
+    )
+
+    if (!checkedIn) {
+      return res.status(409).json({
+        success: false,
+        valid: false,
+        alreadyUsed: true,
+        message: 'Ticket was just used at another gate',
+      })
+    }
+
+    res.status(200).json({
+      success: true,
+      valid: true,
+      message: 'Valid ticket — Welcome!',
+      ticket: {
+        ticketCode: checkedIn.ticketCode,
+        buyer: checkedIn.buyerSnapshot,
+        tier: checkedIn.tierSnapshot.name,
+        event: checkedIn.eventSnapshot.title,
+        checkedInAt: checkedIn.checkedInAt,
+      },
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   GET /api/tickets/my-tickets
+// @desc    Get all tickets for the logged-in buyer
+// Requires: protect middleware (req.user must exist)
+const getMyTickets = async (req, res, next) => {
+  try {
+    const tickets = await Ticket.find({ buyer: req.user._id })
+      .select('-qrCodeUrl') // omit the heavy base64 QR data in list view
+      .sort({ createdAt: -1 })
+
+    res.status(200).json({
+      success: true,
+      count: tickets.length,
+      tickets,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   GET /api/tickets/:ticketCode
+// @desc    Get a single ticket by its code — includes QR code for display
+// Requires: protect middleware (req.user must exist)
+const getTicketByCode = async (req, res, next) => {
+  try {
+    const { ticketCode } = req.params
+
+    const ticket = await Ticket.findOne({ ticketCode })
+
+    if (!ticket) {
+      return res.status(404).json({
+        success: false,
+        message: 'Ticket not found',
+      })
+    }
+
+    const isBuyer = ticket.buyer.toString() === req.user._id.toString()
+    const isAdmin = req.user.role === 'admin'
+
+    if (!isBuyer && !isAdmin) {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to view this ticket',
+      })
+    }
+
+    res.status(200).json({
+      success: true,
+      ticket,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+module.exports = { checkIn, getMyTickets, getTicketByCode }
