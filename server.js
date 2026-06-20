@@ -21,6 +21,15 @@ const invitationRoutes = require('./routes/invitation.routes')
 
 const app = express()
 
+// Trust the first proxy hop (Railway, Render, and most cloud hosts sit your
+// app behind a reverse proxy). Without this, express-rate-limit throws a
+// validation error on every request once X-Forwarded-For is present,
+// because by default it refuses to trust that header as a security
+// precaution against IP spoofing. Setting this to 1 means "trust exactly
+// one hop of proxying" — appropriate for Railway's standard setup where
+// there's a single edge proxy in front of the app.
+app.set('trust proxy', 1)
+
 // ---------- Security & utility middleware ----------
 app.use(helmet())
 app.use(
