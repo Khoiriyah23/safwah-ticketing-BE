@@ -32,12 +32,16 @@ app.set('trust proxy', 1)
 
 // ---------- Security & utility middleware ----------
 app.use(helmet())
-app.use(
-  cors({
-    origin: process.env.FRONTEND_URL || '*',
-    credentials: true,
-  })
-)
+app.use(cors({
+  origin: [
+    'http://localhost:3000',
+    'http://localhost:5173',
+    'https://id-preview--0a599a4b-224e-4166-9f14-a5eb7c4d9ffa.lovable.app',
+    'https://safwahtickets.com',
+    'https://www.safwahtickets.com'
+  ],
+  credentials: true
+}));
 app.use(compression())
 
 // IMPORTANT: the Paystack webhook route needs the RAW request body for
