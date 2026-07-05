@@ -72,6 +72,7 @@ const initializeTransaction = async ({ email, amountKobo, mainAccountChargeKobo,
     email,
     amount: amountKobo,
     reference,
+     callback_url: `${process.env.FRONTEND_URL}/payment/verify`,
     subaccount: subaccountCode,
     transaction_charge: mainAccountChargeKobo,
     bearer: 'account',
@@ -91,6 +92,7 @@ const initializeDirectTransaction = async ({ email, amountKobo, reference, metad
     email,
     amount: amountKobo,
     reference,
+     callback_url: `${process.env.FRONTEND_URL}/payment/verify`,
     metadata,
   })
   return data.data // { authorization_url, access_code, reference }
