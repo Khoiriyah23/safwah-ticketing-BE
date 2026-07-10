@@ -36,6 +36,7 @@ app.use(cors({
   origin: [
     'http://localhost:3000',
     'http://localhost:5173',
+    'http://127.0.0.1:5173',
     'https://id-preview--0a599a4b-224e-4166-9f14-a5eb7c4d9ffa.lovable.app',
     'https://safwahtickets.com',
     'https://www.safwahtickets.com'
