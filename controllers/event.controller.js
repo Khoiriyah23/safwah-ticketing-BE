@@ -431,4 +431,63 @@ const getEventById = async (req, res, next) => {
   }
 }
 
-module.exports = { createEvent, createTicketTier, publishEvent, listEvents, getEventById }
+// @route   PATCH /api/events/:id/unpublish
+// @desc    Take a published event back to draft (hides from public)
+// Requires: protect + organizer role
+const unpublishEvent = async (req, res, next) => {
+  try {
+    const event = await Event.findById(req.params.id)
+
+    if (!event) {
+      return res.status(404).json({ success: false, message: 'Event not found' })
+    }
+
+    if (event.organizer.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ success: false, message: 'Not authorized to manage this event' })
+    }
+
+    if (event.status === 'draft') {
+      return res.status(400).json({ success: false, message: 'Event is already a draft' })
+    }
+
+    event.status = 'draft'
+    await event.save()
+
+    res.status(200).json({ success: true, message: 'Event unpublished and hidden from public', event })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   DELETE /api/events/:id
+// @desc    Permanently delete an event — only allowed if 0 tickets sold
+// Requires: protect + organizer role
+const deleteEvent = async (req, res, next) => {
+  try {
+    const event = await Event.findById(req.params.id)
+
+    if (!event) {
+      return res.status(404).json({ success: false, message: 'Event not found' })
+    }
+
+    if (event.organizer.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ success: false, message: 'Not authorized to manage this event' })
+    }
+
+    if (event.stats.totalTicketsSold > 0) {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot delete this event — ${event.stats.totalTicketsSold} ticket(s) have already been sold. Unpublish it instead.`,
+      })
+    }
+
+    await Event.findByIdAndDelete(req.params.id)
+    await TicketTier.deleteMany({ event: event._id })
+
+    res.status(200).json({ success: true, message: 'Event deleted successfully' })
+  } catch (error) {
+    next(error)
+  }
+}
+
+module.exports = { createEvent, createTicketTier, publishEvent, listEvents, getEventById, unpublishEvent, deleteEvent }
