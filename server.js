@@ -18,6 +18,7 @@ const organizerRoutes = require('./routes/organizer.routes')
 const ticketRoutes = require('./routes/ticket.routes')
 const orderRoutes = require('./routes/order.routes')
 const invitationRoutes = require('./routes/invitation.routes')
+const adminRoutes = require('./routes/admin.routes')
 
 const app = express()
 
@@ -92,6 +93,7 @@ app.use('/api/organizers', organizerRoutes)
 app.use('/api/tickets', ticketRoutes)
 app.use('/api/orders', orderRoutes)
 app.use('/api/invitations', invitationRoutes)
+app.use('/api/admin', adminRoutes)
 
 // ---------- Error handling ----------
 app.use(notFound)
