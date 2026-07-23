@@ -35,36 +35,21 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - name: Deploy over SSH
-        uses: appleboy/ssh-action@v1
-        with:
-          host: ${{ secrets.SSH_HOST }}
-          username: ${{ secrets.SSH_USER }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          port: ${{ secrets.SSH_PORT || 22 }}
-          script: |
-            set -e
-            cd "${{ secrets.DEPLOY_PATH }}"
+      - name: Set up SSH key
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
 
-            echo "Pulling latest main..."
-            git fetch origin main
-            git reset --hard origin/main
-
-            echo "Rebuilding and restarting containers..."
-            docker compose build --pull
-            docker compose up -d
-            docker image prune -f
-
-            echo "Waiting for container to become healthy..."
-            for i in $(seq 1 30); do
-              status="$(docker inspect --format='{{.State.Health.Status}}' safwah-api 2>/dev/null || echo starting)"
-              if [ "$status" = "healthy" ]; then
-                echo "Deploy successful — container is healthy."
-                exit 0
-              fi
-              sleep 5
-            done
-
-            echo "Container failed to become healthy in time. Recent logs:"
-            docker logs --tail 100 safwah-api
-            exit 1
+      # The deploy key is locked to a forced command on the server
+      # (scripts/deploy.sh via authorized_keys), so the "deploy" argument
+      # below is informational — the server runs the deploy script no
+      # matter what this connection asks for, and can run nothing else.
+      - name: Trigger deploy
+        run: >
+          ssh -i ~/.ssh/deploy_key
+          -p ${{ secrets.SSH_PORT || 22 }}
+          -o IdentitiesOnly=yes
+          -o StrictHostKeyChecking=accept-new
+          ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}
+          deploy
