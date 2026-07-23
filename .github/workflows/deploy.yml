@@ -1,0 +1,70 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+# Never run two deploys at once; a queued deploy waits for the running one
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+  deploy:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: ${{ secrets.SSH_PORT || 22 }}
+          script: |
+            set -e
+            cd "${{ secrets.DEPLOY_PATH }}"
+
+            echo "Pulling latest main..."
+            git fetch origin main
+            git reset --hard origin/main
+
+            echo "Rebuilding and restarting containers..."
+            docker compose build --pull
+            docker compose up -d
+            docker image prune -f
+
+            echo "Waiting for container to become healthy..."
+            for i in $(seq 1 30); do
+              status="$(docker inspect --format='{{.State.Health.Status}}' safwah-api 2>/dev/null || echo starting)"
+              if [ "$status" = "healthy" ]; then
+                echo "Deploy successful — container is healthy."
+                exit 0
+              fi
+              sleep 5
+            done
+
+            echo "Container failed to become healthy in time. Recent logs:"
+            docker logs --tail 100 safwah-api
+            exit 1
