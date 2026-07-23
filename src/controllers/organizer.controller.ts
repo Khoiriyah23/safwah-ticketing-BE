@@ -1,0 +1,351 @@
+import type { RequestHandler } from 'express'
+import type { FilterQuery } from 'mongoose'
+import OrganizerProfile from '../models/OrganizerProfile'
+import User from '../models/User'
+import Event, { type IEvent } from '../models/Event'
+import Ticket, { type ITicket } from '../models/Ticket'
+import * as paystackService from '../services/paystack.service'
+
+// Axios errors from Paystack carry the HTTP status of their response —
+// a 422 means "invalid account/bank combo" and deserves a clean message.
+const paystackResponseStatus = (error: unknown): number | undefined =>
+  typeof error === 'object' && error !== null
+    ? (error as { response?: { status?: number } }).response?.status
+    : undefined
+
+// @route   GET /api/organizers/banks
+// @desc    Get list of Nigerian banks for the dropdown on organizer onboarding form
+export const getBanks: RequestHandler = async (_req, res, next) => {
+  try {
+    const banks = await paystackService.listBanks()
+    res.status(200).json({ success: true, banks })
+  } catch (error) {
+    next(error)
+  }
+}
+
+interface ResolveAccountBody {
+  accountNumber?: string
+  bankCode?: string
+}
+
+// @route   POST /api/organizers/resolve-account
+// @desc    Verify an account number belongs to the stated bank before saving it
+export const resolveAccount: RequestHandler<unknown, unknown, ResolveAccountBody> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const { accountNumber, bankCode } = req.body
+
+    if (!accountNumber || !bankCode) {
+      return res.status(400).json({
+        success: false,
+        message: 'Account number and bank code are required',
+      })
+    }
+
+    const resolved = await paystackService.resolveAccountNumber(accountNumber, bankCode)
+
+    res.status(200).json({
+      success: true,
+      accountName: resolved.account_name,
+    })
+  } catch (error) {
+    // Paystack returns a 422 for invalid account/bank combos — surface a clean message
+    if (paystackResponseStatus(error) === 422) {
+      return res.status(400).json({
+        success: false,
+        message: 'Could not verify this account number. Please check the details and try again.',
+      })
+    }
+    next(error)
+  }
+}
+
+interface CreateProfileBody {
+  organizationName?: string
+  description?: string
+  website?: string
+  bankCode?: string
+  bankName?: string
+  accountNumber?: string
+}
+
+// @route   POST /api/organizers/profile
+// @desc    Create the organizer profile + Paystack subaccount in one step
+// Requires: protect middleware (req.user must exist)
+export const createProfile: RequestHandler<unknown, unknown, CreateProfileBody> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const { organizationName, description, website, bankCode, bankName, accountNumber } = req.body
+    const user = req.user!
+
+    if (!organizationName || !bankCode || !accountNumber) {
+      return res.status(400).json({
+        success: false,
+        message: 'Organization name, bank, and account number are required',
+      })
+    }
+
+    // Prevent duplicate profiles for the same user
+    const existingProfile = await OrganizerProfile.findOne({ user: user._id })
+    if (existingProfile) {
+      return res.status(400).json({
+        success: false,
+        message: 'You already have an organizer profile',
+      })
+    }
+
+    // Step 1 — verify the account number actually matches the bank before creating anything
+    const resolved = await paystackService.resolveAccountNumber(accountNumber, bankCode)
+
+    // Step 2 — create the Paystack subaccount using the verified account name
+    const subaccount = await paystackService.createSubaccount({
+      businessName: organizationName,
+      bankCode,
+      accountNumber,
+    })
+
+    // Step 3 — save everything to our database
+    const profile = await OrganizerProfile.create({
+      user: user._id,
+      organizationName,
+      description,
+      website,
+      paystack: {
+        subaccountCode: subaccount.subaccount_code,
+        businessName: organizationName,
+        bankName,
+        bankCode,
+        accountNumber,
+        accountName: resolved.account_name,
+        isVerified: true,
+      },
+    })
+
+    // Promote the user's role to organizer if they registered as a buyer
+    if (user.role !== 'organizer') {
+      await User.findByIdAndUpdate(user._id, { role: 'organizer' })
+    }
+
+    res.status(201).json({
+      success: true,
+      message: 'Organizer profile created successfully',
+      profile,
+    })
+  } catch (error) {
+    if (paystackResponseStatus(error) === 422) {
+      return res.status(400).json({
+        success: false,
+        message: 'Could not verify this account number with the bank. Please check the details.',
+      })
+    }
+    next(error)
+  }
+}
+
+// @route   GET /api/organizers/me
+// @desc    Get the logged-in user's organizer profile
+export const getMyProfile: RequestHandler = async (req, res, next) => {
+  try {
+    const profile = await OrganizerProfile.findOne({ user: req.user!._id })
+
+    if (!profile) {
+      return res.status(404).json({
+        success: false,
+        message: 'No organizer profile found for this account',
+      })
+    }
+
+    res.status(200).json({ success: true, profile })
+  } catch (error) {
+    next(error)
+  }
+}
+
+interface MyEventsQuery {
+  status?: string
+  eventType?: string
+  page?: string
+  limit?: string
+}
+
+// @route   GET /api/organizers/events
+// @desc    List all events belonging to the logged-in organizer, with
+//          quick summary stats per event. Supports status filtering and
+//          pagination, same conventions as the public listing endpoint.
+// Requires: protect middleware (req.user must exist)
+export const getMyEvents: RequestHandler<unknown, unknown, unknown, MyEventsQuery> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const { status, eventType, page, limit } = req.query
+
+    const filter: FilterQuery<IEvent> = { organizer: req.user!._id }
+
+    if (status) filter.status = status
+    if (eventType) filter.eventType = eventType
+
+    const pageNum = Math.max(parseInt(page ?? '1', 10) || 1, 1)
+    const limitNum = Math.min(Math.max(parseInt(limit ?? '20', 10) || 20, 1), 50)
+    const skip = (pageNum - 1) * limitNum
+
+    const [events, total] = await Promise.all([
+      Event.find(filter)
+        .sort({ createdAt: -1 }) // most recently created first
+        .skip(skip)
+        .limit(limitNum)
+        .select('-paystackSubaccountCode'),
+      Event.countDocuments(filter),
+    ])
+
+    res.status(200).json({
+      success: true,
+      count: events.length,
+      total,
+      page: pageNum,
+      totalPages: Math.ceil(total / limitNum),
+      events,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   GET /api/organizers/events/:eventId/analytics
+// @desc    Detailed sales/attendance breakdown for one event the
+//          organizer owns. Pulls live numbers from Ticket documents
+//          rather than only trusting the cached Event.stats fields,
+//          so this is always accurate even if a webhook partially failed.
+// Requires: protect middleware (req.user must exist)
+export const getEventAnalytics: RequestHandler<{ eventId: string }> = async (req, res, next) => {
+  try {
+    const { eventId } = req.params
+
+    const event = await Event.findById(eventId).select('-paystackSubaccountCode')
+
+    if (!event) {
+      return res.status(404).json({ success: false, message: 'Event not found' })
+    }
+
+    if (event.organizer.toString() !== req.user!._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to view this event',
+      })
+    }
+
+    const tickets = await Ticket.find({ event: eventId })
+
+    const totalIssued = tickets.length
+    const checkedInCount = tickets.filter((t) => t.isCheckedIn).length
+    const activeCount = tickets.filter((t) => t.status === 'active').length
+    const cancelledCount = tickets.filter((t) => t.status === 'cancelled').length
+
+    // Breakdown by tier name (works for both paid tiers and the
+    // single "Guest" tier used by invitation events)
+    const byTier: Record<string, { issued: number; checkedIn: number; revenueKobo: number }> = {}
+    for (const ticket of tickets) {
+      const name = ticket.tierSnapshot?.name || 'Unknown'
+      if (!byTier[name]) {
+        byTier[name] = { issued: 0, checkedIn: 0, revenueKobo: 0 }
+      }
+      byTier[name].issued += 1
+      if (ticket.isCheckedIn) byTier[name].checkedIn += 1
+      byTier[name].revenueKobo += ticket.tierSnapshot?.price || 0
+    }
+
+    res.status(200).json({
+      success: true,
+      event: {
+        id: event._id,
+        title: event.title,
+        eventType: event.eventType,
+        status: event.status,
+        startDate: event.startDate,
+      },
+      summary: {
+        totalIssued,
+        checkedInCount,
+        activeCount,
+        cancelledCount,
+        checkInRate: totalIssued > 0 ? Math.round((checkedInCount / totalIssued) * 100) : 0,
+      },
+      // Cached running totals from the Event document itself (kept in sync
+      // by the webhook on every paid-ticket sale) — shown alongside the
+      // live ticket-derived numbers above for cross-checking
+      revenueStats: event.stats,
+      invitationStats: event.eventType === 'invitation' ? event.invitation : undefined,
+      byTier,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+interface AttendeesQuery {
+  checkedIn?: string
+  page?: string
+  limit?: string
+}
+
+// @route   GET /api/organizers/events/:eventId/attendees
+// @desc    Full attendee list for one event — used for the organizer's
+//          guest list view / export. Includes check-in status per person.
+// Requires: protect middleware (req.user must exist)
+export const getEventAttendees: RequestHandler<{ eventId: string }, unknown, unknown, AttendeesQuery> =
+  async (req, res, next) => {
+    try {
+      const { eventId } = req.params
+      const { checkedIn, page, limit } = req.query
+
+      const event = await Event.findById(eventId)
+
+      if (!event) {
+        return res.status(404).json({ success: false, message: 'Event not found' })
+      }
+
+      if (event.organizer.toString() !== req.user!._id.toString()) {
+        return res.status(403).json({
+          success: false,
+          message: 'You do not have permission to view this event',
+        })
+      }
+
+      const filter: FilterQuery<ITicket> = { event: eventId }
+
+      if (checkedIn === 'true') filter.isCheckedIn = true
+      if (checkedIn === 'false') filter.isCheckedIn = false
+
+      const pageNum = Math.max(parseInt(page ?? '1', 10) || 1, 1)
+      const limitNum = Math.min(Math.max(parseInt(limit ?? '50', 10) || 50, 1), 100)
+      const skip = (pageNum - 1) * limitNum
+
+      const [tickets, total] = await Promise.all([
+        Ticket.find(filter)
+          .select('ticketCode buyerSnapshot tierSnapshot status isCheckedIn checkedInAt createdAt')
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limitNum),
+        Ticket.countDocuments(filter),
+      ])
+
+      res.status(200).json({
+        success: true,
+        count: tickets.length,
+        total,
+        page: pageNum,
+        totalPages: Math.ceil(total / limitNum),
+        attendees: tickets,
+      })
+    } catch (error) {
+      next(error)
+    }
+  }
