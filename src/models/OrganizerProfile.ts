@@ -1,0 +1,119 @@
+import { Schema, model, type HydratedDocument, type Model, Types } from 'mongoose'
+
+// Paystack subaccount details — populated during organizer onboarding
+export interface OrganizerPaystackDetails {
+  subaccountCode: string | null // e.g. ACCT_xxxxxxxxxx — set after onboarding
+  businessName: string | null
+  bankName: string | null
+  bankCode: string | null // Paystack bank code e.g. '058' for GTBank
+  accountNumber: string | null
+  accountName: string | null // verified account name from Paystack
+  isVerified: boolean // true after Paystack subaccount is created successfully
+}
+
+export interface IOrganizerProfile {
+  user: Types.ObjectId
+  organizationName: string
+  description?: string
+  website?: string
+  logo: string | null
+  paystack: OrganizerPaystackDetails
+  totalEventsCreated: number
+  totalTicketsSold: number
+  isApproved: boolean
+  createdAt: Date
+  updatedAt: Date
+}
+
+export type OrganizerProfileDocument = HydratedDocument<IOrganizerProfile>
+
+type OrganizerProfileModel = Model<IOrganizerProfile>
+
+const organizerProfileSchema = new Schema<IOrganizerProfile, OrganizerProfileModel>(
+  {
+    user: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      required: true,
+      unique: true, // one profile per user
+    },
+
+    organizationName: {
+      type: String,
+      required: [true, 'Organization name is required'],
+      trim: true,
+    },
+
+    description: {
+      type: String,
+      trim: true,
+    },
+
+    website: {
+      type: String,
+      trim: true,
+    },
+
+    logo: {
+      type: String, // URL
+      default: null,
+    },
+
+    paystack: {
+      subaccountCode: {
+        type: String,
+        default: null,
+      },
+      businessName: {
+        type: String,
+        default: null,
+      },
+      bankName: {
+        type: String,
+        default: null,
+      },
+      bankCode: {
+        type: String,
+        default: null,
+      },
+      accountNumber: {
+        type: String,
+        default: null,
+      },
+      accountName: {
+        type: String,
+        default: null,
+      },
+      isVerified: {
+        type: Boolean,
+        default: false,
+      },
+    },
+
+    // Platform stats
+    totalEventsCreated: {
+      type: Number,
+      default: 0,
+    },
+
+    totalTicketsSold: {
+      type: Number,
+      default: 0,
+    },
+
+    isApproved: {
+      type: Boolean,
+      default: true, // set to false if you want manual approval flow later
+    },
+  },
+  {
+    timestamps: true,
+  }
+)
+
+const OrganizerProfile = model<IOrganizerProfile, OrganizerProfileModel>(
+  'OrganizerProfile',
+  organizerProfileSchema
+)
+
+export default OrganizerProfile

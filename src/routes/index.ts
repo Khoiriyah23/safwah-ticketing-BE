@@ -1,0 +1,25 @@
+import { Router } from 'express'
+import authRoutes from './auth.routes'
+import eventRoutes from './event.routes'
+import organizerRoutes from './organizer.routes'
+import ticketRoutes from './ticket.routes'
+import orderRoutes from './order.routes'
+import invitationRoutes from './invitation.routes'
+import adminRoutes from './admin.routes'
+
+// Everything here is mounted under /api in app.ts
+const router = Router()
+
+router.get('/health', (_req, res) => {
+  res.status(200).json({ success: true, message: 'Safwah Ticketing API is running' })
+})
+
+router.use('/auth', authRoutes)
+router.use('/events', eventRoutes)
+router.use('/organizers', organizerRoutes)
+router.use('/tickets', ticketRoutes)
+router.use('/orders', orderRoutes)
+router.use('/invitations', invitationRoutes)
+router.use('/admin', adminRoutes)
+
+export default router

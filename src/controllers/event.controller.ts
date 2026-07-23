@@ -1,0 +1,540 @@
+import type { RequestHandler } from 'express'
+import type { FilterQuery } from 'mongoose'
+import Event, { type EventVenue, type IEvent } from '../models/Event'
+import OrganizerProfile from '../models/OrganizerProfile'
+import TicketTier from '../models/TicketTier'
+
+interface CreateEventBody {
+  title?: string
+  description?: string
+  category?: string
+  coverImage?: string
+  venue?: Partial<EventVenue>
+  isOnline?: boolean
+  onlineLink?: string
+  startDate?: string
+  endDate?: string
+  tags?: string[]
+  eventType?: string
+}
+
+// @route   POST /api/events
+// @desc    Create a new event — organizer must have a verified Paystack subaccount first
+// Requires: protect middleware (req.user must exist)
+export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = async (req, res, next) => {
+  try {
+    const {
+      title,
+      description,
+      category,
+      coverImage,
+      venue,
+      isOnline,
+      onlineLink,
+      startDate,
+      endDate,
+      tags,
+      eventType,
+    } = req.body
+
+    const user = req.user!
+
+    // Step 1 — confirm this user actually has an organizer profile with a subaccount
+    const organizerProfile = await OrganizerProfile.findOne({ user: user._id })
+
+    if (!organizerProfile) {
+      return res.status(403).json({
+        success: false,
+        message: 'You need to set up your organizer profile before creating an event',
+      })
+    }
+
+    if (!organizerProfile.paystack.isVerified || !organizerProfile.paystack.subaccountCode) {
+      return res.status(403).json({
+        success: false,
+        message: 'Your payout account is not verified yet. Please complete your bank details first.',
+      })
+    }
+
+    // Step 2 — basic required field checks
+    if (!title || !description || !startDate || !endDate) {
+      return res.status(400).json({
+        success: false,
+        message: 'Title, description, start date, and end date are required',
+      })
+    }
+
+    // Step 2b — validate eventType if provided (defaults to 'paid' on the schema)
+    const safeEventType = eventType === 'invitation' ? 'invitation' : 'paid'
+
+    // Step 3 — date sanity check
+    const start = new Date(startDate)
+    const end = new Date(endDate)
+
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+      return res.status(400).json({
+        success: false,
+        message: 'Start date and end date must be valid dates',
+      })
+    }
+
+    if (end < start) {
+      return res.status(400).json({
+        success: false,
+        message: 'End date cannot be before start date',
+      })
+    }
+
+    if (start < new Date()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Start date cannot be in the past',
+      })
+    }
+
+    // Step 4 — venue required unless it's an online event
+    if (!isOnline) {
+      if (!venue || !venue.name || !venue.address || !venue.city || !venue.state) {
+        return res.status(400).json({
+          success: false,
+          message: 'Venue name, address, city, and state are required for in-person events',
+        })
+      }
+    } else {
+      if (!onlineLink) {
+        return res.status(400).json({
+          success: false,
+          message: 'Online link is required for online events',
+        })
+      }
+    }
+
+    // Step 5 — create the event, attaching the organizer's subaccount snapshot
+    const event = await Event.create({
+      organizer: user._id,
+      organizerProfile: organizerProfile._id,
+      title,
+      description,
+      category,
+      coverImage,
+      venue: isOnline ? undefined : venue,
+      isOnline: !!isOnline,
+      onlineLink: isOnline ? onlineLink : null,
+      startDate: start,
+      endDate: end,
+      tags,
+      eventType: safeEventType,
+      paystackSubaccountCode: organizerProfile.paystack.subaccountCode,
+      status: 'draft', // organizer publishes separately, once ready
+    })
+
+    // Bump the organizer's event count
+    organizerProfile.totalEventsCreated += 1
+    await organizerProfile.save()
+
+    const message =
+      safeEventType === 'invitation'
+        ? 'Invitation event created as draft. Purchase a guest package before publishing.'
+        : 'Event created successfully as draft. Add ticket tiers before publishing.'
+
+    res.status(201).json({
+      success: true,
+      message,
+      event,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+interface CreateTierBody {
+  name?: string
+  description?: string
+  price?: number
+  totalQuantity?: number
+  salesStartDate?: string
+  salesEndDate?: string
+  maxPerOrder?: number
+  minPerOrder?: number
+  perks?: string[]
+}
+
+// @route   POST /api/events/:eventId/tiers
+// @desc    Add a ticket tier (e.g. Regular, VIP) to an event the organizer owns
+// Requires: protect middleware (req.user must exist)
+export const createTicketTier: RequestHandler<{ eventId: string }, unknown, CreateTierBody> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const { eventId } = req.params
+    const {
+      name,
+      description,
+      price,
+      totalQuantity,
+      salesStartDate,
+      salesEndDate,
+      maxPerOrder,
+      minPerOrder,
+      perks,
+    } = req.body
+
+    // Step 1 — confirm the event exists and belongs to this organizer
+    const event = await Event.findById(eventId)
+
+    if (!event) {
+      return res.status(404).json({
+        success: false,
+        message: 'Event not found',
+      })
+    }
+
+    if (event.organizer.toString() !== req.user!._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to modify this event',
+      })
+    }
+
+    // Step 2 — don't allow adding tiers to a cancelled or completed event
+    if (event.status === 'cancelled' || event.status === 'completed') {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot add ticket tiers to a ${event.status} event`,
+      })
+    }
+
+    // Step 3 — basic required field checks
+    if (!name || price === undefined || price === null || !totalQuantity) {
+      return res.status(400).json({
+        success: false,
+        message: 'Tier name, price, and total quantity are required',
+      })
+    }
+
+    if (price < 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Price cannot be negative',
+      })
+    }
+
+    if (totalQuantity < 1) {
+      return res.status(400).json({
+        success: false,
+        message: 'Total quantity must be at least 1',
+      })
+    }
+
+    // Step 4 — sales window sanity check, if provided
+    let parsedSalesStart: Date | null = null
+    let parsedSalesEnd: Date | null = null
+
+    if (salesStartDate) {
+      parsedSalesStart = new Date(salesStartDate)
+      if (Number.isNaN(parsedSalesStart.getTime())) {
+        return res.status(400).json({
+          success: false,
+          message: 'Sales start date is not a valid date',
+        })
+      }
+    }
+
+    if (salesEndDate) {
+      parsedSalesEnd = new Date(salesEndDate)
+      if (Number.isNaN(parsedSalesEnd.getTime())) {
+        return res.status(400).json({
+          success: false,
+          message: 'Sales end date is not a valid date',
+        })
+      }
+    }
+
+    if (parsedSalesStart && parsedSalesEnd && parsedSalesEnd < parsedSalesStart) {
+      return res.status(400).json({
+        success: false,
+        message: 'Sales end date cannot be before sales start date',
+      })
+    }
+
+    // Step 5 — create the tier
+    const tier = await TicketTier.create({
+      event: event._id,
+      name,
+      description,
+      price,
+      isFree: price === 0,
+      totalQuantity,
+      salesStartDate: parsedSalesStart,
+      salesEndDate: parsedSalesEnd,
+      maxPerOrder: maxPerOrder || 10,
+      minPerOrder: minPerOrder || 1,
+      perks,
+    })
+
+    res.status(201).json({
+      success: true,
+      message: 'Ticket tier added successfully',
+      tier,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   PATCH /api/events/:eventId/publish
+// @desc    Publish a draft event — requires at least one ticket tier to exist first
+// Requires: protect middleware (req.user must exist)
+export const publishEvent: RequestHandler<{ eventId: string }> = async (req, res, next) => {
+  try {
+    const { eventId } = req.params
+
+    // Step 1 — confirm the event exists and belongs to this organizer
+    const event = await Event.findById(eventId)
+
+    if (!event) {
+      return res.status(404).json({
+        success: false,
+        message: 'Event not found',
+      })
+    }
+
+    if (event.organizer.toString() !== req.user!._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to modify this event',
+      })
+    }
+
+    // Step 2 — only draft events can be published
+    if (event.status === 'published') {
+      return res.status(400).json({
+        success: false,
+        message: 'This event is already published',
+      })
+    }
+
+    if (event.status === 'cancelled' || event.status === 'completed') {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot publish a ${event.status} event`,
+      })
+    }
+
+    // Step 3 — readiness check before going live, branched by event type
+    if (event.eventType === 'invitation') {
+      // Invitation events don't use TicketTiers — they need a purchased
+      // guest package instead (totalCapacity > 0)
+      if (!event.invitation || event.invitation.totalCapacity <= 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'Purchase a guest package before publishing this invitation event',
+        })
+      }
+    } else {
+      // Paid events must have at least one ticket tier before going live
+      const tierCount = await TicketTier.countDocuments({ event: event._id })
+
+      if (tierCount === 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'Add at least one ticket tier before publishing this event',
+        })
+      }
+    }
+
+    // Step 4 — re-check the start date hasn't already passed since creation
+    if (new Date(event.startDate) < new Date()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Cannot publish an event whose start date has already passed',
+      })
+    }
+
+    event.status = 'published'
+    await event.save()
+
+    res.status(200).json({
+      success: true,
+      message: 'Event published successfully and is now visible to the public',
+      event,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+interface ListEventsQuery {
+  category?: string
+  search?: string
+  city?: string
+  startDate?: string
+  endDate?: string
+  page?: string
+  limit?: string
+}
+
+// @route   GET /api/events
+// @desc    Public — list published, upcoming events with optional filters
+// Query params: category, search, city, startDate, endDate, page, limit
+export const listEvents: RequestHandler<unknown, unknown, unknown, ListEventsQuery> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const { category, search, city, startDate, endDate, page, limit } = req.query
+
+    // Base filter — only show published events that haven't ended yet
+    const filter: FilterQuery<IEvent> = {
+      status: 'published',
+      endDate: { $gte: new Date() },
+    }
+
+    if (category) {
+      filter.category = category
+    }
+
+    if (city) {
+      filter['venue.city'] = new RegExp(city, 'i') // case-insensitive partial match
+    }
+
+    if (search) {
+      filter.title = new RegExp(search, 'i') // simple title search for now
+    }
+
+    if (startDate || endDate) {
+      const startDateFilter: { $gte?: Date; $lte?: Date } = {}
+      if (startDate) startDateFilter.$gte = new Date(startDate)
+      if (endDate) startDateFilter.$lte = new Date(endDate)
+      filter.startDate = startDateFilter
+    }
+
+    const pageNum = Math.max(parseInt(page ?? '1', 10) || 1, 1)
+    const limitNum = Math.min(Math.max(parseInt(limit ?? '12', 10) || 12, 1), 50) // cap at 50 per page
+    const skip = (pageNum - 1) * limitNum
+
+    const [events, total] = await Promise.all([
+      Event.find(filter)
+        .sort({ startDate: 1 }) // soonest events first
+        .skip(skip)
+        .limit(limitNum)
+        .select('-paystackSubaccountCode'), // never expose this publicly
+      Event.countDocuments(filter),
+    ])
+
+    res.status(200).json({
+      success: true,
+      count: events.length,
+      total,
+      page: pageNum,
+      totalPages: Math.ceil(total / limitNum),
+      events,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   GET /api/events/:eventId
+// @desc    Public — get a single published event with its visible ticket tiers
+export const getEventById: RequestHandler<{ eventId: string }> = async (req, res, next) => {
+  try {
+    const { eventId } = req.params
+
+    const event = await Event.findById(eventId).select('-paystackSubaccountCode')
+
+    if (!event) {
+      return res.status(404).json({
+        success: false,
+        message: 'Event not found',
+      })
+    }
+
+    // Hide draft/cancelled events from the public — only the owner can preview those
+    const isOwner = !!req.user && event.organizer.toString() === req.user._id.toString()
+
+    if (event.status !== 'published' && !isOwner) {
+      return res.status(404).json({
+        success: false,
+        message: 'Event not found',
+      })
+    }
+
+    // Only show visible + active tiers to the public, but show everything to the owner
+    const tierFilter = isOwner
+      ? { event: event._id }
+      : { event: event._id, isVisible: true, isActive: true }
+
+    const tiers = await TicketTier.find(tierFilter).sort({ price: 1 })
+
+    res.status(200).json({
+      success: true,
+      event,
+      tiers,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   PATCH /api/events/:eventId/unpublish
+// @desc    Take a published event back to draft (hides from public)
+// Requires: protect + organizer role
+export const unpublishEvent: RequestHandler<{ eventId: string }> = async (req, res, next) => {
+  try {
+    const event = await Event.findById(req.params.eventId)
+
+    if (!event) {
+      return res.status(404).json({ success: false, message: 'Event not found' })
+    }
+
+    if (event.organizer.toString() !== req.user!._id.toString()) {
+      return res.status(403).json({ success: false, message: 'Not authorized to manage this event' })
+    }
+
+    if (event.status === 'draft') {
+      return res.status(400).json({ success: false, message: 'Event is already a draft' })
+    }
+
+    event.status = 'draft'
+    await event.save()
+
+    res.status(200).json({ success: true, message: 'Event unpublished and hidden from public', event })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   DELETE /api/events/:eventId
+// @desc    Permanently delete an event — only allowed if 0 tickets sold
+// Requires: protect + organizer role
+export const deleteEvent: RequestHandler<{ eventId: string }> = async (req, res, next) => {
+  try {
+    const event = await Event.findById(req.params.eventId)
+
+    if (!event) {
+      return res.status(404).json({ success: false, message: 'Event not found' })
+    }
+
+    if (event.organizer.toString() !== req.user!._id.toString()) {
+      return res.status(403).json({ success: false, message: 'Not authorized to manage this event' })
+    }
+
+    if (event.stats.totalTicketsSold > 0) {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot delete this event — ${event.stats.totalTicketsSold} ticket(s) have already been sold. Unpublish it instead.`,
+      })
+    }
+
+    await Event.findByIdAndDelete(req.params.eventId)
+    await TicketTier.deleteMany({ event: event._id })
+
+    res.status(200).json({ success: true, message: 'Event deleted successfully' })
+  } catch (error) {
+    next(error)
+  }
+}
