@@ -372,6 +372,7 @@ interface ListEventsQuery {
   city?: string
   startDate?: string
   endDate?: string
+  eventType?: string
   page?: string
   limit?: string
 }
@@ -385,14 +386,15 @@ export const listEvents: RequestHandler<unknown, unknown, unknown, ListEventsQue
   next
 ) => {
   try {
-    const { category, search, city, startDate, endDate, page, limit } = req.query
-
-    // Base filter — only show published events that haven't ended yet
-    const filter: FilterQuery<IEvent> = {
-      status: 'published',
-      endDate: { $gte: new Date() },
-    }
-
+    const { category, search, city, startDate, endDate, eventType, page, limit } = req.query
+// Base filter — only show published events that haven't ended yet
+const filter: FilterQuery<IEvent> = {
+  status: 'published',
+  endDate: { $gte: new Date() },
+}
+if (eventType === 'paid' || eventType === 'invitation') {
+  filter.eventType = eventType
+}
     if (category) {
       filter.category = category
     }
