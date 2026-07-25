@@ -1,6 +1,6 @@
 import crypto from 'crypto'
 import type { RequestHandler, Response } from 'express'
-import Order, { type OrderItem } from '../models/Order'
+import Order, { type OrderItem, type OrderDocument } from '../models/Order'
 import Event from '../models/Event'
 import TicketTier from '../models/TicketTier'
 import Ticket, { type TicketDocument } from '../models/Ticket'
@@ -328,6 +328,82 @@ interface PaystackWebhookEvent {
   }
 }
 
+
+
+// Shared fulfillment logic — marks an order paid, generates tickets, and
+// emails them. Used by both the Paystack webhook and the expire-orders job's
+// rescue path (when a payment succeeded but the webhook never processed it
+// before the order's hold expired).
+export const fulfillPaidOrder = async (
+  order: OrderDocument,
+  paystackData: { paidAt: string; transactionId: string }
+): Promise<{ success: boolean; message: string }> => {
+  order.status = 'paid'
+  order.paidAt = new Date(paystackData.paidAt)
+  order.paystackTransactionId = paystackData.transactionId
+  await order.save()
+
+  const eventDoc = await Event.findById(order.event)
+  if (!eventDoc) {
+    console.error(`Paid order ${order._id} references missing event ${order.event}`)
+    return { success: false, message: 'Event missing, logged for review' }
+  }
+
+  const createdTickets: TicketDocument[] = []
+  for (const item of order.items) {
+    const tier = await TicketTier.findById(item.tier)
+    await TicketTier.findByIdAndUpdate(item.tier, {
+      $inc: { heldCount: -item.quantity, soldCount: item.quantity },
+    })
+    for (let i = 0; i < item.quantity; i++) {
+      const ticket = await Ticket.create({
+        order: order._id,
+        event: order.event,
+        tier: item.tier,
+        buyer: order.buyer,
+        eventSnapshot: {
+          title: eventDoc.title,
+          startDate: eventDoc.startDate,
+          endDate: eventDoc.endDate,
+          venueName: eventDoc.venue?.name,
+          venueAddress: eventDoc.venue?.address,
+          city: eventDoc.venue?.city,
+          coverImage: eventDoc.coverImage,
+        },
+        tierSnapshot: {
+          name: item.tierName,
+          price: item.unitPrice,
+          perks: tier?.perks || [],
+        },
+        buyerSnapshot: order.buyerSnapshot,
+      })
+      const qrCodeUrl = await qrcodeService.generateQrCode(ticket.ticketCode)
+      ticket.qrCodeUrl = qrCodeUrl
+      await ticket.save()
+      createdTickets.push(ticket)
+    }
+  }
+
+  eventDoc.stats.totalTicketsSold += order.items.reduce((sum, i) => sum + i.quantity, 0)
+  eventDoc.stats.totalRevenue += order.subtotal
+  eventDoc.stats.totalPlatformFees += order.platformFee
+  await eventDoc.save()
+
+  try {
+    await emailService.sendTicketEmail({ order, tickets: createdTickets })
+    const now = new Date()
+    await Ticket.updateMany(
+      { _id: { $in: createdTickets.map((t) => t._id) } },
+      { $set: { emailSentAt: now } }
+    )
+  } catch (emailError) {
+    const reason = emailError instanceof Error ? emailError.message : emailError
+    console.error(`Failed to send ticket email for order ${order._id}:`, reason)
+  }
+
+  return { success: true, message: 'Order processed and tickets generated' }
+}
+
 // @route   POST /api/orders/webhook
 // @desc    Paystack calls this automatically after every transaction event.
 //          We verify the signature, confirm payment success, convert held
@@ -397,92 +473,13 @@ export const handleWebhook: RequestHandler = async (req, res) => {
       return res.status(200).json({ success: true, message: 'Amount mismatch, order flagged as failed' })
     }
 
-    // Step 5 — mark the order as paid
-    order.status = 'paid'
-    order.paidAt = new Date()
-    await order.save()
-
-    // Step 6 — fetch the event for snapshot data on each ticket
-    const eventDoc = await Event.findById(order.event)
-
-    if (!eventDoc) {
-      // The order is paid but its event vanished — log loudly, respond 200
-      // so Paystack stops retrying, and leave the order for manual review.
-      console.error(`Paid order ${order._id} references missing event ${order.event}`)
-      return res.status(200).json({ success: false, message: 'Event missing, logged for review' })
-    }
-
-    // Step 7 — for each item in the order, convert held tickets into real
-    // sold tickets, one Ticket document per individual ticket purchased
-    const createdTickets: TicketDocument[] = [] // collected so we can email them all in one message
-
-    for (const item of order.items) {
-      const tier = await TicketTier.findById(item.tier)
-
-      // Move quantity from heldCount to soldCount atomically
-      await TicketTier.findByIdAndUpdate(item.tier, {
-        $inc: { heldCount: -item.quantity, soldCount: item.quantity },
-      })
-
-      for (let i = 0; i < item.quantity; i++) {
-        const ticket = await Ticket.create({
-          order: order._id,
-          event: order.event,
-          tier: item.tier,
-          buyer: order.buyer,
-          eventSnapshot: {
-            title: eventDoc.title,
-            startDate: eventDoc.startDate,
-            endDate: eventDoc.endDate,
-            venueName: eventDoc.venue?.name,
-            venueAddress: eventDoc.venue?.address,
-            city: eventDoc.venue?.city,
-            coverImage: eventDoc.coverImage,
-          },
-          tierSnapshot: {
-            name: item.tierName,
-            price: item.unitPrice,
-            perks: tier?.perks || [],
-          },
-          buyerSnapshot: order.buyerSnapshot,
-        })
-
-        // Generate the QR code for this specific ticket
-        const qrCodeUrl = await qrcodeService.generateQrCode(ticket.ticketCode)
-        ticket.qrCodeUrl = qrCodeUrl
-        await ticket.save()
-
-        createdTickets.push(ticket)
-      }
-    }
-
-    // Step 8 — update event-level stats
-    eventDoc.stats.totalTicketsSold += order.items.reduce((sum, i) => sum + i.quantity, 0)
-    eventDoc.stats.totalRevenue += order.subtotal
-    eventDoc.stats.totalPlatformFees += order.platformFee
-    await eventDoc.save()
-
-    // Step 9 — email the tickets to the buyer
-    // This is wrapped in its own try/catch deliberately: if email sending
-    // fails (bad credentials, provider rate limit, etc), the payment is
-    // still valid and the tickets still exist in the database — we don't
-    // want an email hiccup to make us respond with failure to Paystack or
-    // leave the order in a broken state. The buyer can still see their
-    // ticket via the app even if the email never arrives.
-    try {
-      await emailService.sendTicketEmail({ order, tickets: createdTickets })
-
-      const now = new Date()
-      await Ticket.updateMany(
-        { _id: { $in: createdTickets.map((t) => t._id) } },
-        { $set: { emailSentAt: now } }
-      )
-    } catch (emailError) {
-      const reason = emailError instanceof Error ? emailError.message : emailError
-      console.error(`Failed to send ticket email for order ${order._id}:`, reason)
-    }
-
-    res.status(200).json({ success: true, message: 'Order processed and tickets generated' })
+    // Steps 5-9 — mark paid, generate tickets, send email (shared with the
+    // expire-orders job's rescue path — see fulfillPaidOrder above)
+    const result = await fulfillPaidOrder(order, {
+      paidAt: new Date().toISOString(),
+      transactionId: '', // webhook payload doesn't include a numeric transaction id in this event shape; harmless placeholder
+    })
+res.status(200).json(result)
   } catch (error) {
     console.error('Webhook processing error:', error)
     // Always respond 200 to Paystack even on our internal errors, so it
@@ -490,7 +487,6 @@ export const handleWebhook: RequestHandler = async (req, res) => {
     res.status(200).json({ success: false, message: 'Internal error logged' })
   }
 }
-
 // Handles the "safwah_pkg_" branch of the webhook — an Invitation Event
 // guest-capacity package purchase. Separate from the ticket-order flow
 // since there's no Order/Ticket/TicketTier involved at all here, just a
