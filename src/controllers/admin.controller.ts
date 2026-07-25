@@ -136,6 +136,22 @@ export const deleteUser: RequestHandler<{ id: string }> = async (req, res, next)
       return res.status(400).json({ success: false, message: 'You cannot delete yourself' })
     }
 
+    // Guard: block deleting a user who has an organizer profile with events
+    // attached, so we never silently orphan events, ticket tiers, or paid
+    // orders/tickets that real buyers are relying on.
+    const organizerProfile = await OrganizerProfile.findOne({ user: req.params.id })
+    if (organizerProfile) {
+      const eventCount = await Event.countDocuments({ organizer: req.params.id })
+      if (eventCount > 0) {
+        return res.status(400).json({
+          success: false,
+          message: `Cannot delete this user — they organize ${eventCount} event(s). Delete or transfer those events first.`,
+        })
+      }
+      // No events, but still an organizer profile — clean it up alongside the user
+      await OrganizerProfile.findByIdAndDelete(organizerProfile._id)
+    }
+
     const user = await User.findByIdAndDelete(req.params.id)
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' })
