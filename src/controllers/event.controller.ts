@@ -482,6 +482,141 @@ export const getEventById: RequestHandler<{ eventId: string }> = async (req, res
   }
 }
 
+interface UpdateEventBody {
+  title?: string
+  description?: string
+  category?: string
+  coverImage?: string
+  venue?: { name: string; address: string; city: string; state: string; country?: string }
+  isOnline?: boolean
+  onlineLink?: string
+  startDate?: string
+  endDate?: string
+  tags?: string[]
+}
+
+// @route   PATCH /api/events/:eventId
+// @desc    Edit an event's details — only allowed while it has 0 tickets
+//          sold, so we never risk breaking data already snapshotted onto
+//          real buyers' tickets (matches the same rule deleteEvent uses).
+// Requires: protect + organizer/admin role, and ownership of the event
+export const updateEvent: RequestHandler<{ eventId: string }, unknown, UpdateEventBody> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const { eventId } = req.params
+    const event = await Event.findById(eventId)
+
+    if (!event) {
+      return res.status(404).json({ success: false, message: 'Event not found' })
+    }
+
+    if (event.organizer.toString() !== req.user!._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to edit this event',
+      })
+    }
+
+    // Guard: block editing once any ticket has been sold, so we never
+    // silently change data that's already been snapshotted onto a real
+    // buyer's ticket (e.g. venue, dates) — mirrors deleteEvent's rule.
+    if (event.stats.totalTicketsSold > 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'This event cannot be edited because it already has tickets sold',
+      })
+    }
+
+    const {
+      title,
+      description,
+      category,
+      coverImage,
+      venue,
+      isOnline,
+      onlineLink,
+      startDate,
+      endDate,
+      tags,
+    } = req.body
+
+    // Step 1 — basic required field checks (same as createEvent)
+    const nextTitle = title ?? event.title
+    const nextDescription = description ?? event.description
+    const nextStartDate = startDate ? new Date(startDate) : event.startDate
+    const nextEndDate = endDate ? new Date(endDate) : event.endDate
+
+    if (!nextTitle || !nextDescription) {
+      return res.status(400).json({
+        success: false,
+        message: 'Title and description are required',
+      })
+    }
+
+    // Step 2 — date sanity check
+    if (Number.isNaN(nextStartDate.getTime()) || Number.isNaN(nextEndDate.getTime())) {
+      return res.status(400).json({
+        success: false,
+        message: 'Start date and end date must be valid dates',
+      })
+    }
+    if (nextEndDate < nextStartDate) {
+      return res.status(400).json({
+        success: false,
+        message: 'End date cannot be before start date',
+      })
+    }
+
+    // Step 3 — venue required unless it's an online event
+    const nextIsOnline = isOnline ?? event.isOnline
+const nextVenue = venue
+  ? { ...venue, country: venue.country ?? event.venue?.country ?? 'Nigeria' }
+  : event.venue
+   const nextOnlineLink = onlineLink ?? event.onlineLink
+
+    if (!nextIsOnline) {
+      if (!nextVenue || !nextVenue.name || !nextVenue.address || !nextVenue.city || !nextVenue.state) {
+        return res.status(400).json({
+          success: false,
+          message: 'Venue name, address, city, and state are required for in-person events',
+        })
+      }
+    } else {
+      if (!nextOnlineLink) {
+        return res.status(400).json({
+          success: false,
+          message: 'Online link is required for online events',
+        })
+      }
+    }
+
+    // Step 4 — apply the updates
+    event.title = nextTitle
+    event.description = nextDescription
+    if (category) event.category = category as typeof event.category
+    if (coverImage !== undefined) event.coverImage = coverImage
+    event.venue = nextIsOnline ? undefined : nextVenue
+    event.isOnline = nextIsOnline
+    event.onlineLink = nextIsOnline ? nextOnlineLink : null
+    event.startDate = nextStartDate
+    event.endDate = nextEndDate
+    if (tags) event.tags = tags
+
+    await event.save()
+
+    res.status(200).json({
+      success: true,
+      message: 'Event updated successfully',
+      event,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
 // @route   PATCH /api/events/:eventId/unpublish
 // @desc    Take a published event back to draft (hides from public)
 // Requires: protect + organizer role
