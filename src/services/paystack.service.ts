@@ -132,6 +132,9 @@ export const initializeTransaction = async ({
   reference: string
   metadata?: Record<string, unknown>
 }): Promise<InitializedTransaction> => {
+   console.log('PAYSTACK_DEBUG initializeTransaction payload:', JSON.stringify({
+    email, amountKobo, mainAccountChargeKobo, subaccountCode, reference, callback_url: `${env.frontendUrl}/payment/verify`, metadata,
+  }))
   const { data } = await paystackApi.post<PaystackResponse<InitializedTransaction>>(
     '/transaction/initialize',
     {
