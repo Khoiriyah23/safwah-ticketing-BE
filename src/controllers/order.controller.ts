@@ -216,6 +216,7 @@ export const checkout: RequestHandler<unknown, unknown, CheckoutBody> = async (r
 // Requires: protect middleware (req.user must exist)
 export const initiatePayment: RequestHandler<{ orderId: string }> = async (req, res, next) => {
   try {
+    console.log('INITIATE_PAYMENT_HIT', new Date().toISOString(), req.params)
     const { orderId } = req.params
 
     // Step 1 — confirm the order exists and belongs to this buyer
