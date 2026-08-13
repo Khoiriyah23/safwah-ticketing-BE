@@ -1,0 +1,23 @@
+# Preview stack: the same hot-reloading container as the dev stack, but
+# pointed at the real MONGO_URI from .env (the shared/Atlas database) with no
+# local Mongo started at all.
+#
+#   docker compose -f docker-compose.preview.yml up --build   (npm run docker:preview)
+#
+# `extends` copies the api service definition — build, ports, bind mounts —
+# so hot reload works exactly as it does in dev, and the two files cannot
+# drift apart.
+name: safwah-preview
+
+services:
+  api:
+    extends:
+      file: docker-compose.dev.yml
+      service: api
+    # extends drags the dev file's "wait for the mongo container" rule along
+    # with it; !reset drops it, so no local Mongo is defined or started.
+    depends_on: !reset null
+    environment:
+      # Overrides the dev file's mongo:// container address. Read from .env by
+      # Compose itself; the run fails fast with this message if it is unset.
+      MONGO_URI: ${MONGO_URI:?MONGO_URI must be set in .env to run the preview stack}

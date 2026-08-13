@@ -7,7 +7,11 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "docker:dev": "docker compose -f docker-compose.dev.yml up --build",
+    "docker:dev:down": "docker compose -f docker-compose.dev.yml down",
+    "docker:preview": "docker compose -f docker-compose.preview.yml up --build",
+    "docker:preview:down": "docker compose -f docker-compose.preview.yml down"
   },
   "dependencies": {
     "agenda": "^5.0.0",
