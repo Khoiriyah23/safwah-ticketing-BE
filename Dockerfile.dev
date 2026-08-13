@@ -1,0 +1,22 @@
+# Local development image — never used for deploys. Production builds from
+# ./Dockerfile, which compiles to dist/ and ships prod deps only. Here the
+# opposite is wanted: the whole dependency tree (tsx, typescript) and no
+# build step, because src/ is bind-mounted from the host and tsx recompiles
+# on save.
+FROM node:24-alpine
+
+WORKDIR /app
+
+# Dependencies are installed into the image rather than the bind mount, so
+# the container keeps its own Linux-built node_modules instead of borrowing
+# the host's (see the anonymous volume in docker-compose.dev.yml).
+COPY package.json package-lock.json ./
+RUN npm ci
+
+# No source is copied in — it arrives as a bind mount at runtime, so editing
+# a file never invalidates this image. Only a dependency change needs a rebuild.
+#
+# No EXPOSE: the port is whatever PORT says in .env, and the compose file
+# publishes that same value on both sides.
+
+CMD ["npm", "run", "dev"]

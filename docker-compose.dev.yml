@@ -1,0 +1,64 @@
+# Local development stack: the API with hot reload, plus a throwaway MongoDB
+# container. Entirely separate from docker-compose.yml, which is what runs in
+# production behind Caddy — nothing here is read by that file or by deploy.sh.
+#
+#   docker compose -f docker-compose.dev.yml up --build     (npm run docker:dev)
+#
+# Its own project name keeps the containers, network and volume namespaced
+# away from the production stack even on the same machine.
+name: safwah-dev
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    init: true
+    # Real secrets (JWT, Paystack, Resend…) and PORT still come from .env. The
+    # two values below are set after it and therefore win: local development
+    # always talks to the mongo container, whatever MONGO_URI says.
+    env_file: .env
+    environment:
+      NODE_ENV: development
+      MONGO_URI: mongodb://mongo:27017/safwah-ticketing
+      # If a save ever stops triggering a reload, uncomment this to make the
+      # watcher poll instead of relying on filesystem events crossing the VM.
+      # CHOKIDAR_USEPOLLING: "true"
+    # Same port inside and out, taken from PORT in .env, so the URL is the one
+    # you already use with `npm run dev`. (Port 5000 is a poor default on
+    # macOS — AirPlay Receiver holds it.)
+    ports:
+      - '${PORT:-5000}:${PORT:-5000}'
+    volumes:
+      # Host source, so tsx watch sees every save and restarts the server.
+      - ./src:/app/src
+      - ./tsconfig.json:/app/tsconfig.json
+      - ./package.json:/app/package.json
+      # Anonymous volume: keeps the image's node_modules from being hidden by
+      # the host directory mounted above it.
+      - /app/node_modules
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    # Published so Compass or mongosh on the host can attach to
+    # mongodb://localhost:27017. Change the left-hand side if a Mongo already
+    # runs on this port.
+    ports:
+      - '27017:27017'
+    volumes:
+      - mongo-data:/data/db
+    # The API calls process.exit(1) when it cannot reach Mongo, so the
+    # container must be answering pings before the API is allowed to start.
+    healthcheck:
+      test: ['CMD', 'mongosh', '--quiet', '--eval', "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  mongo-data:
