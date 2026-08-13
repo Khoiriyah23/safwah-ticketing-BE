@@ -7,6 +7,7 @@ import rateLimit from 'express-rate-limit'
 
 import { isDevelopment } from './config/env'
 import apiRouter from './routes'
+import docsRouter from './docs'
 import { handleWebhook } from './controllers/order.controller'
 import { errorHandler, notFound } from './middleware/error.middleware'
 
@@ -75,6 +76,12 @@ app.use('/api/orders/checkout', purchaseLimiter)
 
 // ---------- Routes ----------
 app.use('/api', apiRouter)
+
+// ---------- API reference ----------
+// Swagger UI is served on the bare root path (GET /), with the raw document
+// at GET /openapi.json. Mounted AFTER the API router on purpose: /api/*
+// requests terminate above and never reach the docs' static asset lookup.
+app.use('/', docsRouter)
 
 // ---------- Error handling ----------
 app.use(notFound)
