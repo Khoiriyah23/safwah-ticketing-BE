@@ -21,6 +21,15 @@ export const env = {
   resendApiKey: required('RESEND_API_KEY'),
   emailFrom: required('EMAIL_FROM'),
   frontendUrl: required('FRONTEND_URL'),
+
+  // Deliberately NOT required() — the API reference is a peripheral feature,
+  // so a missing password should not take ticket sales offline. Outside
+  // development, leaving either unset means the reference is not mounted at
+  // all (see src/docs), so forgetting them fails closed rather than
+  // publishing the docs publicly. In development neither is read: the
+  // reference is served ungated.
+  docsUser: process.env.DOCS_USER,
+  docsPassword: process.env.DOCS_PASSWORD,
 } as const
 
 export const isDevelopment = env.nodeEnv === 'development'
