@@ -3,7 +3,7 @@ import type { FilterQuery } from 'mongoose'
 import Event, { type EventVenue, type IEvent } from '../models/Event'
 import OrganizerProfile from '../models/OrganizerProfile'
 import TicketTier from '../models/TicketTier'
-
+import * as emailService from '../services/email.service'
 interface CreateEventBody {
   title?: string
   description?: string
@@ -128,9 +128,15 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
       status: 'draft', // organizer publishes separately, once ready
     })
 
-    // Bump the organizer's event count
+     // Bump the organizer's event count
     organizerProfile.totalEventsCreated += 1
     await organizerProfile.save()
+
+    // Fire-and-forget: a failed confirmation email should never block
+    // event creation itself, so we log rather than throw.
+    emailService
+      .sendEventCreatedEmail({ organizer: user, event })
+      .catch((err) => console.error(`Failed to send event-created email for event ${event._id}`, err))
 
     const message =
       safeEventType === 'invitation'
@@ -157,6 +163,7 @@ interface CreateTierBody {
   maxPerOrder?: number
   minPerOrder?: number
   perks?: string[]
+  isEarlyBird?: boolean
 }
 
 // @route   POST /api/events/:eventId/tiers
@@ -179,6 +186,7 @@ export const createTicketTier: RequestHandler<{ eventId: string }, unknown, Crea
       maxPerOrder,
       minPerOrder,
       perks,
+      isEarlyBird,
     } = req.body
 
     // Step 1 — confirm the event exists and belongs to this organizer
@@ -259,7 +267,7 @@ export const createTicketTier: RequestHandler<{ eventId: string }, unknown, Crea
       })
     }
 
-    // Step 5 — create the tier
+       // Step 5 — create the tier
     const tier = await TicketTier.create({
       event: event._id,
       name,
@@ -272,6 +280,7 @@ export const createTicketTier: RequestHandler<{ eventId: string }, unknown, Crea
       maxPerOrder: maxPerOrder || 10,
       minPerOrder: minPerOrder || 1,
       perks,
+      isEarlyBird: !!isEarlyBird,
     })
 
     res.status(201).json({

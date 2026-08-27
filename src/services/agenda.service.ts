@@ -1,6 +1,7 @@
 import Agenda from 'agenda'
 import { env } from '../config/env'
 import defineExpireOrdersJob from '../jobs/expireOrders.job'
+import defineNotifyTierSalesWindowJob from '../jobs/notifyTierSalesWindow.job'
 
 export const agenda = new Agenda({
   db: { address: env.mongoUri, collection: 'agendaJobs' },
@@ -9,6 +10,7 @@ export const agenda = new Agenda({
 
 // Register job definitions
 defineExpireOrdersJob(agenda)
+defineNotifyTierSalesWindowJob(agenda)
 
 export const startAgenda = async (): Promise<void> => {
   await agenda.start()
@@ -16,4 +18,8 @@ export const startAgenda = async (): Promise<void> => {
 
   // Run the expiry sweep every minute as a safety net
   await agenda.every('1 minute', 'expire-stale-orders')
+
+  // Sales-window emails aren't time-critical to the second, so a 5-minute
+  // sweep keeps DB load light while still feeling near-instant to organizers
+  await agenda.every('5 minutes', 'notify-tier-sales-window')
 }
