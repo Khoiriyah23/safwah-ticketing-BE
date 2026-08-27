@@ -139,3 +139,148 @@ export const sendTicketEmail = async ({ order, tickets }: SendTicketEmailParams)
 
   return data
 }
+
+// ---------------------------------------------------------------------
+// Organizer lifecycle emails: event created, tier sales window events.
+// These share one visual shell so all four (and sendTicketEmail's buyer
+// email) stay visually consistent without duplicating markup per email.
+// ---------------------------------------------------------------------
+
+const renderOrganizerEmailShell = (organizerName: string, bodyHtml: string): string => `
+  <div style="max-width:600px; margin:0 auto; font-family:Arial,sans-serif; color:#1a1a1a;">
+    <div style="background:#0f1f3d; padding:24px; border-radius:10px 10px 0 0; text-align:center;">
+      <h1 style="color:#fff; margin:0; font-size:22px;">Safwah Ticketing</h1>
+    </div>
+    <div style="border:1px solid #e2e2e2; border-top:none; padding:24px; border-radius:0 0 10px 10px;">
+      <p style="font-size:16px;">Hi ${organizerName},</p>
+      ${bodyHtml}
+    </div>
+    <p style="text-align:center; font-size:12px; color:#999; margin-top:20px;">
+      This is an automated message from Safwah Ticketing.
+    </p>
+  </div>
+`
+
+const formatEventDate = (date: Date): string =>
+  new Date(date).toLocaleString('en-NG', {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+
+interface OrganizerRecipient {
+  fullName: string
+  email: string
+}
+
+interface EventSummary {
+  title: string
+  startDate: Date
+  _id: unknown
+}
+
+interface TierSummary {
+  name: string
+  price: number
+}
+
+export const sendEventCreatedEmail = async ({
+  organizer,
+  event,
+}: {
+  organizer: OrganizerRecipient
+  event: EventSummary
+}) => {
+  const body = `
+    <p style="font-size:15px; color:#444;">Your event has been created as a draft.</p>
+    <h2 style="font-size:20px; margin:20px 0 6px;">${event.title}</h2>
+    <p style="margin:0 0 20px; color:#444;">${formatEventDate(event.startDate)}</p>
+    <p style="font-size:14px; color:#666;">Next step: add your ticket tiers, then publish the event to make it visible to the public.</p>
+  `
+  const { data, error } = await resend.emails.send({
+    from: env.emailFrom,
+    to: organizer.email,
+    subject: `Your event "${event.title}" was created`,
+    html: renderOrganizerEmailShell(organizer.fullName, body),
+  })
+  if (error) throw new Error(error.message || 'Failed to send event-created email via Resend')
+  return data
+}
+
+export const sendSalesStartedEmail = async ({
+  organizer,
+  event,
+  tier,
+}: {
+  organizer: OrganizerRecipient
+  event: EventSummary
+  tier: TierSummary
+}) => {
+  const body = `
+    <p style="font-size:15px; color:#444;"><strong>${tier.name}</strong> ticket sales just went live for:</p>
+    <h2 style="font-size:20px; margin:20px 0 6px;">${event.title}</h2>
+    <p style="margin:0 0 20px; color:#444;">${formatEventDate(event.startDate)}</p>
+    <p style="font-size:14px; color:#666;">Buyers can now purchase this tier.</p>
+  `
+  const { data, error } = await resend.emails.send({
+    from: env.emailFrom,
+    to: organizer.email,
+    subject: `${tier.name} tickets are now on sale — ${event.title}`,
+    html: renderOrganizerEmailShell(organizer.fullName, body),
+  })
+  if (error) throw new Error(error.message || 'Failed to send sales-started email via Resend')
+  return data
+}
+
+export const sendEarlyBirdEndedEmail = async ({
+  organizer,
+  event,
+  tier,
+}: {
+  organizer: OrganizerRecipient
+  event: EventSummary
+  tier: TierSummary
+}) => {
+  const body = `
+    <p style="font-size:15px; color:#444;">Your <strong>${tier.name}</strong> early-bird window has closed for:</p>
+    <h2 style="font-size:20px; margin:20px 0 6px;">${event.title}</h2>
+    <p style="margin:0 0 20px; color:#444;">${formatEventDate(event.startDate)}</p>
+    <p style="font-size:14px; color:#666;">Buyers will now see your standard-priced tiers instead.</p>
+  `
+  const { data, error } = await resend.emails.send({
+    from: env.emailFrom,
+    to: organizer.email,
+    subject: `Early-bird pricing ended — ${event.title}`,
+    html: renderOrganizerEmailShell(organizer.fullName, body),
+  })
+  if (error) throw new Error(error.message || 'Failed to send early-bird-ended email via Resend')
+  return data
+}
+
+export const sendSalesEndedEmail = async ({
+  organizer,
+  event,
+  tier,
+}: {
+  organizer: OrganizerRecipient
+  event: EventSummary
+  tier: TierSummary
+}) => {
+  const body = `
+    <p style="font-size:15px; color:#444;"><strong>${tier.name}</strong> ticket sales have closed for:</p>
+    <h2 style="font-size:20px; margin:20px 0 6px;">${event.title}</h2>
+    <p style="margin:0 0 20px; color:#444;">${formatEventDate(event.startDate)}</p>
+    <p style="font-size:14px; color:#666;">No further purchases can be made for this tier.</p>
+  `
+  const { data, error } = await resend.emails.send({
+    from: env.emailFrom,
+    to: organizer.email,
+    subject: `${tier.name} ticket sales have ended — ${event.title}`,
+    html: renderOrganizerEmailShell(organizer.fullName, body),
+  })
+  if (error) throw new Error(error.message || 'Failed to send sales-ended email via Resend')
+  return data
+}

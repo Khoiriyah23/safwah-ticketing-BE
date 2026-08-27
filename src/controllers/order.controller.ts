@@ -96,11 +96,15 @@ export const checkout: RequestHandler<unknown, unknown, CheckoutBody> = async (r
           throw new HoldFailure(400, `${tier.name} tickets are not currently available`)
         }
 
-        const now = new Date()
+               const now = new Date()
         if (tier.salesStartDate && now < tier.salesStartDate) {
           throw new HoldFailure(400, `${tier.name} ticket sales haven't started yet`)
         }
-        if (tier.salesEndDate && now > tier.salesEndDate) {
+        // A tier with no explicit salesEndDate closes when the EVENT starts,
+        // not when it ends — selling tickets during a live event is not
+        // intended behavior. See TicketTier schema comment on salesEndDate.
+        const effectiveSalesEnd = tier.salesEndDate ?? event.startDate
+        if (now > new Date(effectiveSalesEnd)) {
           throw new HoldFailure(400, `${tier.name} ticket sales have closed`)
         }
 

@@ -15,6 +15,9 @@ export interface ITicketTier {
   minPerOrder: number
   isVisible: boolean // organizer can hide a tier temporarily
   isActive: boolean
+  isEarlyBird: boolean // cosmetic flag for email wording only
+  salesStartNotifiedAt: Date | null
+  salesEndNotifiedAt: Date | null
   perks: string[] // e.g. ['Front row seating', 'Meet & greet', 'Gift bag']
   createdAt: Date
   updatedAt: Date
@@ -98,7 +101,7 @@ const ticketTierSchema = new Schema<ITicketTier, TicketTierModel, object, object
       default: 1,
     },
 
-    isVisible: {
+        isVisible: {
       type: Boolean,
       default: true,
     },
@@ -106,6 +109,26 @@ const ticketTierSchema = new Schema<ITicketTier, TicketTierModel, object, object
     isActive: {
       type: Boolean,
       default: true,
+    },
+
+    // Marks this tier as an early-bird tier for notification-email wording.
+    // Purely cosmetic for emails — sales-window enforcement itself is
+    // driven entirely by salesStartDate/salesEndDate regardless of this flag.
+    isEarlyBird: {
+      type: Boolean,
+      default: false,
+    },
+
+    // Set once the "sales have started" / "sales have ended" organizer
+    // notification email has actually been sent for this tier, so the
+    // scheduled job never sends the same email twice.
+    salesStartNotifiedAt: {
+      type: Date,
+      default: null,
+    },
+    salesEndNotifiedAt: {
+      type: Date,
+      default: null,
     },
 
     perks: [String],
