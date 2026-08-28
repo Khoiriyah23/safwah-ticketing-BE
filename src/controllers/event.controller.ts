@@ -382,6 +382,7 @@ interface ListEventsQuery {
   startDate?: string
   endDate?: string
   eventType?: string
+  timeframe?: string // 'upcoming' (default, unchanged behavior) | 'past'
   page?: string
   limit?: string
 }
@@ -395,11 +396,14 @@ export const listEvents: RequestHandler<unknown, unknown, unknown, ListEventsQue
   next
 ) => {
   try {
-    const { category, search, city, startDate, endDate, eventType, page, limit } = req.query
-// Base filter — only show published events that haven't ended yet
+      const { category, search, city, startDate, endDate, eventType, timeframe, page, limit } = req.query
+    const isPastTimeframe = timeframe === 'past'
+
+// Base filter — published events. Default (or timeframe=upcoming) shows
+// events that haven't ended yet; timeframe=past shows only ones that have.
 const filter: FilterQuery<IEvent> = {
   status: 'published',
-  endDate: { $gte: new Date() },
+  endDate: isPastTimeframe ? { $lt: new Date() } : { $gte: new Date() },
 }
 if (eventType === 'paid' || eventType === 'invitation') {
   filter.eventType = eventType
@@ -429,7 +433,7 @@ if (eventType === 'paid' || eventType === 'invitation') {
 
     const [events, total] = await Promise.all([
       Event.find(filter)
-        .sort({ startDate: 1 }) // soonest events first
+        .sort({ startDate: isPastTimeframe ? -1 : 1 }) // upcoming: soonest first; past: most recent first
         .skip(skip)
         .limit(limitNum)
         .select('-paystackSubaccountCode'), // never expose this publicly
