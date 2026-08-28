@@ -68,6 +68,8 @@ interface CreateProfileBody {
   organizationName?: string
   description?: string
   website?: string
+  businessEmail?: string
+  phone?: string
   bankCode?: string
   bankName?: string
   accountNumber?: string
@@ -82,7 +84,7 @@ export const createProfile: RequestHandler<unknown, unknown, CreateProfileBody> 
   next
 ) => {
   try {
-    const { organizationName, description, website, bankCode, bankName, accountNumber } = req.body
+    const { organizationName, description, website, businessEmail, phone, bankCode, bankName, accountNumber } = req.body
     const user = req.user!
 
     if (!organizationName || !bankCode || !accountNumber) {
@@ -112,11 +114,13 @@ export const createProfile: RequestHandler<unknown, unknown, CreateProfileBody> 
     })
 
     // Step 3 — save everything to our database
-    const profile = await OrganizerProfile.create({
+      const profile = await OrganizerProfile.create({
       user: user._id,
       organizationName,
       description,
       website,
+      businessEmail,
+      phone,
       paystack: {
         subaccountCode: subaccount.subaccount_code,
         businessName: organizationName,
@@ -148,13 +152,33 @@ export const createProfile: RequestHandler<unknown, unknown, CreateProfileBody> 
     next(error)
   }
 }
+interface UpdateProfileBody {
+  organizationName?: string
+  description?: string
+  website?: string
+  businessEmail?: string
+  phone?: string
+  bankCode?: string
+  bankName?: string
+  accountNumber?: string
+}
 
-// @route   GET /api/organizers/me
-// @desc    Get the logged-in user's organizer profile
-export const getMyProfile: RequestHandler = async (req, res, next) => {
+// @route   PATCH /api/organizers/profile
+// @desc    Update the logged-in organizer's profile. organizationName/
+//          description/website are always editable. If bankCode +
+//          accountNumber are both provided, re-verifies with Paystack and
+//          creates a fresh subaccount — otherwise bank details are untouched.
+// Requires: protect middleware (req.user must exist)
+export const updateProfile: RequestHandler<unknown, unknown, UpdateProfileBody> = async (
+  req,
+  res,
+  next
+) => {
   try {
-    const profile = await OrganizerProfile.findOne({ user: req.user!._id })
+       const { organizationName, description, website, businessEmail, phone, bankCode, bankName, accountNumber } = req.body
+    const user = req.user!
 
+    const profile = await OrganizerProfile.findOne({ user: user._id })
     if (!profile) {
       return res.status(404).json({
         success: false,
@@ -162,7 +186,84 @@ export const getMyProfile: RequestHandler = async (req, res, next) => {
       })
     }
 
-    res.status(200).json({ success: true, profile })
+    if (organizationName) profile.organizationName = organizationName
+    if (description !== undefined) profile.description = description
+    if (website !== undefined) profile.website = website
+    if (businessEmail !== undefined) profile.businessEmail = businessEmail
+    if (phone !== undefined) profile.phone = phone
+    
+    // Only touch bank details if BOTH are provided together — a partial
+    // update here would leave verification in an inconsistent state
+    const isChangingBank = !!bankCode && !!accountNumber
+    if (isChangingBank) {
+      // Step 1 — verify the new account number matches the bank
+      const resolved = await paystackService.resolveAccountNumber(accountNumber, bankCode)
+
+      // Step 2 — create a fresh Paystack subaccount for the new details
+      const subaccount = await paystackService.createSubaccount({
+        businessName: organizationName || profile.organizationName,
+        bankCode,
+        accountNumber,
+      })
+
+      profile.paystack = {
+        subaccountCode: subaccount.subaccount_code,
+        businessName: organizationName || profile.organizationName,
+        bankName: bankName || null,
+        bankCode,
+        accountNumber,
+        accountName: resolved.account_name,
+        isVerified: true,
+      }
+    }
+
+    await profile.save()
+
+    // Mask the account number in the response, same as getMyProfile
+    const profileObj = profile.toObject()
+    if (profileObj.paystack?.accountNumber) {
+      profileObj.paystack.accountNumber = `•••• ${profileObj.paystack.accountNumber.slice(-4)}`
+    }
+
+    res.status(200).json({
+      success: true,
+      message: isChangingBank
+        ? 'Profile updated and new payout account verified'
+        : 'Profile updated successfully',
+      profile: profileObj,
+    })
+  } catch (error) {
+    if (paystackResponseStatus(error) === 422) {
+      return res.status(400).json({
+        success: false,
+        message: 'Could not verify this account number with the bank. Please check the details.',
+      })
+    }
+    next(error)
+  }
+}
+
+// @route   GET /api/organizers/me
+// @desc    Get the logged-in user's organizer profile
+export const getMyProfile: RequestHandler = async (req, res, next) => {
+  try {
+    const profile = await OrganizerProfile.findOne({ user: req.user!._id })
+    if (!profile) {
+      return res.status(404).json({
+        success: false,
+        message: 'No organizer profile found for this account',
+      })
+    }
+
+    // Never send the full account number to the client — mask it to the
+    // last 4 digits, same convention as banking apps. This is purely for
+    // the organizer's own reference display on their settings page.
+    const profileObj = profile.toObject()
+    if (profileObj.paystack?.accountNumber) {
+      profileObj.paystack.accountNumber = `•••• ${profileObj.paystack.accountNumber.slice(-4)}`
+    }
+
+    res.status(200).json({ success: true, profile: profileObj })
   } catch (error) {
     next(error)
   }
