@@ -13,9 +13,11 @@ export interface OrganizerPaystackDetails {
 
 export interface IOrganizerProfile {
   user: Types.ObjectId
-  organizationName: string
+    organizationName: string
   description?: string
   website?: string
+  businessEmail?: string
+  phone?: string
   logo: string | null
   paystack: OrganizerPaystackDetails
   totalEventsCreated: number
@@ -49,11 +51,19 @@ const organizerProfileSchema = new Schema<IOrganizerProfile, OrganizerProfileMod
       trim: true,
     },
 
-    website: {
+        website: {
       type: String,
       trim: true,
     },
-
+    businessEmail: {
+      type: String,
+      trim: true,
+      lowercase: true,
+    },
+    phone: {
+      type: String,
+      trim: true,
+    },
     logo: {
       type: String, // URL
       default: null,

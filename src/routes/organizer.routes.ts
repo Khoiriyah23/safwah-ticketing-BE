@@ -3,6 +3,7 @@ import {
   getBanks,
   resolveAccount,
   createProfile,
+  updateProfile,
   getMyProfile,
   getMyEvents,
   getEventAnalytics,
@@ -16,6 +17,7 @@ const router = Router()
 router.get('/banks', protect, getBanks)
 router.post('/resolve-account', protect, resolveAccount)
 router.post('/profile', protect, createProfile)
+router.patch('/profile', protect, updateProfile)
 router.get('/me', protect, getMyProfile)
 
 // Dashboard
