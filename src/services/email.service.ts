@@ -284,3 +284,22 @@ export const sendSalesEndedEmail = async ({
   if (error) throw new Error(error.message || 'Failed to send sales-ended email via Resend')
   return data
 }
+
+export const sendWelcomeEmail = async ({
+  user,
+}: {
+  user: { fullName: string; email: string }
+}) => {
+  const body = `
+    <p style="font-size:15px; color:#444;">Thanks for signing up — we're glad to have you.</p>
+    <p style="font-size:14px; color:#666;">Whether you're here to discover events or host your own, Safwah Ticketing makes it simple to buy, sell, and manage tickets across Nigeria.</p>
+  `
+  const { data, error } = await resend.emails.send({
+    from: env.emailFrom,
+    to: user.email,
+    subject: 'Welcome to Safwah Ticketing',
+    html: renderOrganizerEmailShell(user.fullName, body),
+  })
+  if (error) throw new Error(error.message || 'Failed to send welcome email via Resend')
+  return data
+}
