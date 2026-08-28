@@ -1,6 +1,7 @@
 import type { RequestHandler } from 'express'
 import User from '../models/User'
 import { signToken, buildAuthResponse } from '../services/jwt.service'
+import * as emailService from '../services/email.service'
 
 interface RegisterBody {
   fullName?: string
@@ -48,7 +49,12 @@ export const register: RequestHandler<unknown, unknown, RegisterBody> = async (r
       role: safeRole,
     })
 
-    const token = signToken(user)
+     const token = signToken(user)
+
+    // Fire-and-forget: a failed welcome email should never block registration.
+    emailService
+      .sendWelcomeEmail({ user })
+      .catch((err) => console.error(`Failed to send welcome email for user ${user._id}`, err))
 
     res.status(201).json(buildAuthResponse(user, token))
   } catch (error) {
