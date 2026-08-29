@@ -126,6 +126,7 @@ export const checkIn: RequestHandler<unknown, unknown, CheckInBody> = async (req
         ticketCode: checkedIn.ticketCode,
         buyer: checkedIn.buyerSnapshot,
         tier: checkedIn.tierSnapshot.name,
+        groupSize: checkedIn.tierSnapshot.groupSize || 1,
         event: checkedIn.eventSnapshot.title,
         checkedInAt: checkedIn.checkedInAt,
       },
