@@ -1,6 +1,7 @@
 import type { RequestHandler } from 'express'
 import Ticket from '../models/Ticket'
 import Event from '../models/Event'
+import EventScanner from '../models/EventScanner'
 
 interface CheckInBody {
   ticketCode?: string
@@ -37,14 +38,18 @@ export const checkIn: RequestHandler<unknown, unknown, CheckInBody> = async (req
       })
     }
 
-    const isOrganizer = event.organizer.toString() === user._id.toString()
+        const isOrganizer = event.organizer.toString() === user._id.toString()
     const isAdmin = user.role === 'admin'
-
+    let isAuthorizedScanner = false
     if (!isOrganizer && !isAdmin) {
+      const scannerRecord = await EventScanner.findOne({ event: eventId, user: user._id })
+      isAuthorizedScanner = !!scannerRecord
+    }
+    if (!isOrganizer && !isAdmin && !isAuthorizedScanner) {
       return res.status(403).json({
         success: false,
         valid: false,
-        message: 'Only the event organizer can check in tickets',
+        message: 'You are not authorized to check in tickets for this event',
       })
     }
 

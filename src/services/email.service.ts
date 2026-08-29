@@ -303,3 +303,52 @@ export const sendWelcomeEmail = async ({
   if (error) throw new Error(error.message || 'Failed to send welcome email via Resend')
   return data
 }
+
+export const sendScannerInviteEmail = async ({
+  scanner,
+  event,
+  setPasswordToken,
+}: {
+  scanner: { fullName: string; email: string }
+  event: { title: string }
+  setPasswordToken: string
+}) => {
+  const setPasswordUrl = `${env.frontendUrl}/set-password?token=${setPasswordToken}`
+  const body = `
+    <p style="font-size:15px; color:#444;">You've been added as a ticket scanner for:</p>
+    <h2 style="font-size:20px; margin:20px 0 6px;">${event.title}</h2>
+    <p style="font-size:14px; color:#666; margin-bottom:20px;">Set your password to get started — you'll be able to scan and check in tickets at the door.</p>
+    <a href="${setPasswordUrl}" style="display:inline-block; background:#0f1f3d; color:#fff; padding:12px 24px; border-radius:8px; text-decoration:none; font-size:14px;">Set Your Password</a>
+    <p style="font-size:12px; color:#999; margin-top:20px;">This link expires in 7 days.</p>
+  `
+  const { data, error } = await resend.emails.send({
+    from: env.emailFrom,
+    to: scanner.email,
+    subject: `You've been added as a scanner for ${event.title}`,
+    html: renderOrganizerEmailShell(scanner.fullName, body),
+  })
+  if (error) throw new Error(error.message || 'Failed to send scanner invite email via Resend')
+  return data
+}
+
+export const sendScannerAddedEmail = async ({
+  scanner,
+  event,
+}: {
+  scanner: { fullName: string; email: string }
+  event: { title: string }
+}) => {
+  const body = `
+    <p style="font-size:15px; color:#444;">You've been given scanner access for:</p>
+    <h2 style="font-size:20px; margin:20px 0 6px;">${event.title}</h2>
+    <p style="font-size:14px; color:#666;">Log in to your existing Safwah account and head to the scan page for this event to check in tickets at the door.</p>
+  `
+  const { data, error } = await resend.emails.send({
+    from: env.emailFrom,
+    to: scanner.email,
+    subject: `Scanner access granted — ${event.title}`,
+    html: renderOrganizerEmailShell(scanner.fullName, body),
+  })
+  if (error) throw new Error(error.message || 'Failed to send scanner-added email via Resend')
+  return data
+}

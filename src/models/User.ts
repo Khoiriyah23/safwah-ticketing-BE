@@ -1,7 +1,7 @@
 import { Schema, model, type HydratedDocument, type Model } from 'mongoose'
 import bcrypt from 'bcryptjs'
 
-export type UserRole = 'buyer' | 'organizer' | 'admin'
+export type UserRole = 'buyer' | 'organizer' | 'admin' | 'scanner'
 
 export interface IUser {
   fullName: string
@@ -55,9 +55,9 @@ const userSchema = new Schema<IUser, UserModel, IUserMethods>(
       trim: true,
     },
 
-    role: {
+       role: {
       type: String,
-      enum: ['buyer', 'organizer', 'admin'],
+      enum: ['buyer', 'organizer', 'admin', 'scanner'],
       default: 'buyer',
     },
 

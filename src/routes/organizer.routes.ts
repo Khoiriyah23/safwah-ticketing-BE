@@ -9,6 +9,12 @@ import {
   getEventAnalytics,
   getEventAttendees,
 } from '../controllers/organizer.controller'
+import {
+  inviteScanner,
+  listScanners,
+  revokeScanner,
+  getScanSummary,
+} from '../controllers/scanner.controller'
 import { protect, restrictTo } from '../middleware/auth.middleware'
 
 const router = Router()
@@ -24,5 +30,15 @@ router.get('/me', protect, getMyProfile)
 router.get('/events', protect, restrictTo('organizer', 'admin'), getMyEvents)
 router.get('/events/:eventId/analytics', protect, restrictTo('organizer', 'admin'), getEventAnalytics)
 router.get('/events/:eventId/attendees', protect, restrictTo('organizer', 'admin'), getEventAttendees)
+
+// Scanner management — organizer/admin only
+router.post('/events/:eventId/scanners', protect, restrictTo('organizer', 'admin'), inviteScanner)
+router.get('/events/:eventId/scanners', protect, restrictTo('organizer', 'admin'), listScanners)
+router.delete('/events/:eventId/scanners/:scannerId', protect, restrictTo('organizer', 'admin'), revokeScanner)
+
+// Scan-summary — NOT restrictTo'd to organizer/admin, since authorized
+// scanners (role: 'scanner') need this too. Access is checked inside the
+// controller itself via canAccessEventScanning.
+router.get('/events/:eventId/scan-summary', protect, getScanSummary)
 
 export default router
