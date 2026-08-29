@@ -5,8 +5,9 @@ export type OrderStatus = 'pending' | 'paid' | 'cancelled' | 'refunded' | 'faile
 export interface OrderItem {
   tier: Types.ObjectId
   tierName: string // snapshot — in case tier name changes later
-  quantity: number
-  unitPrice: number // price per ticket in kobo at time of purchase
+  quantity: number // number of tickets/QR codes purchased for this line
+  groupSize: number // 1 for individual; N for a group bundle (matches a tier's configured groupDiscounts entry)
+  unitPrice: number // price per ticket/QR in kobo — for a bundle, this is (perPersonPrice - discount) * groupSize
   subtotal: number // unitPrice * quantity in kobo
 }
 

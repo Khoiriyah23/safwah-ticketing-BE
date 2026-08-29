@@ -23,7 +23,7 @@ class HoldFailure extends Error {
 
 interface CheckoutBody {
   eventId?: string
-  items?: Array<{ tierId?: string; quantity?: number }>
+  items?: Array<{ tierId?: string; quantity?: number; groupSize?: number }>
 }
 
 // @route   POST /api/orders/checkout
@@ -80,12 +80,16 @@ export const checkout: RequestHandler<unknown, unknown, CheckoutBody> = async (r
     // condition on availableCount means MongoDB guarantees only one
     // request can successfully claim the last remaining tickets, even
     // under heavy concurrent traffic.
-    const heldTiers: Array<{ tierId: string; quantity: number }> = [] // for rollback if something later fails
+    const heldTiers: Array<{ tierId: string; seats: number }> = [] // for rollback if something later fails — seats, not ticket count
     const orderItems: OrderItem[] = []
     const tierLines: feeService.TierLine[] = [] // feeds the centralized fee calculator — never derived from client input
 
-    try {
-      for (const { tierId, quantity } of items as Array<{ tierId: string; quantity: number }>) {
+       try {
+      for (const { tierId, quantity, groupSize: requestedGroupSize } of items as Array<{
+        tierId: string
+        quantity: number
+        groupSize?: number
+      }>) {
         const tier = await TicketTier.findOne({ _id: tierId, event: eventId })
 
         if (!tier) {
@@ -96,7 +100,7 @@ export const checkout: RequestHandler<unknown, unknown, CheckoutBody> = async (r
           throw new HoldFailure(400, `${tier.name} tickets are not currently available`)
         }
 
-               const now = new Date()
+        const now = new Date()
         if (tier.salesStartDate && now < tier.salesStartDate) {
           throw new HoldFailure(400, `${tier.name} ticket sales haven't started yet`)
         }
@@ -108,6 +112,25 @@ export const checkout: RequestHandler<unknown, unknown, CheckoutBody> = async (r
           throw new HoldFailure(400, `${tier.name} ticket sales have closed`)
         }
 
+        // Resolve the group size — 1 means an individual ticket. Anything
+        // else must match one of this tier's organizer-configured bundle
+        // options; never trust a discount amount from the client.
+        const groupSize = requestedGroupSize && requestedGroupSize > 1 ? requestedGroupSize : 1
+        let discountPerPerson = 0
+        if (groupSize !== 1) {
+          const match = tier.groupDiscounts.find((gd) => gd.groupSize === groupSize)
+          if (!match) {
+            throw new HoldFailure(
+              400,
+              `${tier.name} does not offer a group of ${groupSize} option`
+            )
+          }
+          discountPerPerson = match.discountPerPerson
+        }
+
+        // quantity = number of tickets/QR codes being purchased at this
+        // group size. maxPerOrder/minPerOrder apply to that ticket count,
+        // consistent with the platform fee also being per ticket, not per seat.
         if (quantity > tier.maxPerOrder) {
           throw new HoldFailure(
             400,
@@ -121,9 +144,13 @@ export const checkout: RequestHandler<unknown, unknown, CheckoutBody> = async (r
           )
         }
 
+        // Seats consumed from shared stock — a group of 5 draws 5 seats
+        // from the SAME pool individual tickets of this tier draw from.
+        const seatsNeeded = quantity * groupSize
+
         // THE ATOMIC OPERATION — this is what prevents overselling.
         // We use a MongoDB aggregation-pipeline update so the comparison
-        // (totalQuantity - soldCount - heldCount >= quantity) happens
+        // (totalQuantity - soldCount - heldCount >= seatsNeeded) happens
         // inside the database itself, atomically, not in our JS code.
         const updatedTier = await TicketTier.findOneAndUpdate(
           {
@@ -131,11 +158,11 @@ export const checkout: RequestHandler<unknown, unknown, CheckoutBody> = async (r
             $expr: {
               $gte: [
                 { $subtract: ['$totalQuantity', { $add: ['$soldCount', '$heldCount'] }] },
-                quantity,
+                seatsNeeded,
               ],
             },
           },
-          { $inc: { heldCount: quantity } },
+          { $inc: { heldCount: seatsNeeded } },
           { new: true }
         )
 
@@ -146,28 +173,34 @@ export const checkout: RequestHandler<unknown, unknown, CheckoutBody> = async (r
           )
         }
 
-        heldTiers.push({ tierId, quantity }) // remember in case we need to roll back
+        heldTiers.push({ tierId, seats: seatsNeeded }) // remember in case we need to roll back
 
         // unitPrice comes ONLY from our own database record — never from
         // the request body — so a manipulated client payload can never
-        // alter what the buyer is actually charged.
-        const unitPrice = tier.price
+        // alter what the buyer is actually charged. For a bundle, this is
+        // the discounted per-person price times the group size — the
+        // total cost of ONE ticket/QR that admits `groupSize` people.
+        const unitPrice = (tier.price - discountPerPerson) * groupSize
         const lineSubtotal = unitPrice * quantity
 
         orderItems.push({
           tier: tier._id,
           tierName: tier.name,
           quantity,
+          groupSize,
           unitPrice,
           subtotal: lineSubtotal,
         })
 
+        // quantity here = number of tickets/QRs, which is exactly what the
+        // platform fee should be charged per — one fee per QR issued,
+        // regardless of how many people that QR admits.
         tierLines.push({ unitPriceKobo: unitPrice, quantity })
       }
     } catch (holdError) {
       // Roll back any tiers we successfully held before the failure
       for (const held of heldTiers) {
-        await TicketTier.findByIdAndUpdate(held.tierId, { $inc: { heldCount: -held.quantity } })
+        await TicketTier.findByIdAndUpdate(held.tierId, { $inc: { heldCount: -held.seats } })
       }
 
       const status = holdError instanceof HoldFailure ? holdError.status : 500
@@ -357,8 +390,9 @@ export const fulfillPaidOrder = async (
   const createdTickets: TicketDocument[] = []
   for (const item of order.items) {
     const tier = await TicketTier.findById(item.tier)
+    const seats = item.quantity * item.groupSize
     await TicketTier.findByIdAndUpdate(item.tier, {
-      $inc: { heldCount: -item.quantity, soldCount: item.quantity },
+      $inc: { heldCount: -seats, soldCount: seats },
     })
     for (let i = 0; i < item.quantity; i++) {
       const ticket = await Ticket.create({
@@ -375,10 +409,11 @@ export const fulfillPaidOrder = async (
           city: eventDoc.venue?.city,
           coverImage: eventDoc.coverImage,
         },
-        tierSnapshot: {
+                tierSnapshot: {
           name: item.tierName,
           price: item.unitPrice,
           perks: tier?.perks || [],
+          groupSize: item.groupSize,
         },
         buyerSnapshot: order.buyerSnapshot,
       })
