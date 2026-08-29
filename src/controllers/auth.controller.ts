@@ -1,5 +1,6 @@
 import type { RequestHandler } from 'express'
 import User from '../models/User'
+import crypto from 'crypto'
 import { signToken, buildAuthResponse } from '../services/jwt.service'
 import * as emailService from '../services/email.service'
 
@@ -59,6 +60,62 @@ export const register: RequestHandler<unknown, unknown, RegisterBody> = async (r
     res.status(201).json(buildAuthResponse(user, token))
   } catch (error) {
     next(error) // goes to error.middleware.ts (handles duplicate key, validation errors etc)
+  }
+}
+
+interface SetPasswordBody {
+  token?: string
+  password?: string
+}
+
+// @route   POST /api/auth/set-password
+// @desc    Used by newly-invited scanner accounts to set their first
+//          password via the emailed link. Built to double as a future
+//          forgot-password flow — same passwordResetToken mechanism.
+export const setPassword: RequestHandler<unknown, unknown, SetPasswordBody> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const { token, password } = req.body
+
+    if (!token || !password) {
+      return res.status(400).json({
+        success: false,
+        message: 'Token and new password are required',
+      })
+    }
+    if (password.length < 8) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password must be at least 8 characters',
+      })
+    }
+
+    const hashedToken = crypto.createHash('sha256').update(token).digest('hex')
+    const user = await User.findOne({
+      passwordResetToken: hashedToken,
+      passwordResetExpires: { $gt: new Date() },
+    })
+
+    if (!user) {
+      return res.status(400).json({
+        success: false,
+        message: 'This link is invalid or has expired',
+      })
+    }
+
+    user.password = password
+    user.passwordResetToken = undefined
+    user.passwordResetExpires = undefined
+    user.isVerified = true
+    await user.save()
+
+    const jwtToken = signToken(user)
+    res.status(200).json(buildAuthResponse(user, jwtToken))
+  } catch (error) {
+    next(error)
   }
 }
 
