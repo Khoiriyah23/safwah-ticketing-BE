@@ -24,6 +24,7 @@ export interface TicketTierSnapshot {
   name: string // e.g. 'VIP'
   price: number // in kobo
   perks: string[]
+  groupSize: number // 1 for a normal ticket; >1 for a bundle (e.g. "Group of 5")
 }
 
 export interface ITicket {
@@ -104,6 +105,7 @@ const ticketSchema = new Schema<ITicket, TicketModel>(
       name: String,
       price: Number,
       perks: [String],
+      groupSize: { type: Number, default: 1 },
     },
 
     buyerSnapshot: {

@@ -1,5 +1,8 @@
 import { Schema, model, type HydratedDocument, type Model, Types } from 'mongoose'
 
+// The only group sizes organizers can configure a discount for
+export const ALLOWED_GROUP_SIZES = [3, 5, 7, 10] as const
+
 export interface ITicketTier {
   event: Types.ObjectId
   name: string // e.g. 'Regular', 'VIP', 'VVIP', 'Early Bird', 'Table for 5'
@@ -13,6 +16,7 @@ export interface ITicketTier {
   salesEndDate: Date | null // null = sales close when event starts
   maxPerOrder: number // max tickets of this tier per single order
   minPerOrder: number
+  groupDiscounts: { groupSize: number; discountPerPerson: number }[] // e.g. [{ groupSize: 5, discountPerPerson: 1000 }] — organizer-set discount off the per-person price for that group size. groupSize must be one of ALLOWED_GROUP_SIZES.
   isVisible: boolean // organizer can hide a tier temporarily
   isActive: boolean
   isEarlyBird: boolean // cosmetic flag for email wording only
@@ -96,9 +100,19 @@ const ticketTierSchema = new Schema<ITicketTier, TicketTierModel, object, object
       default: 10,
     },
 
-    minPerOrder: {
+        minPerOrder: {
       type: Number,
       default: 1,
+    },
+
+    groupDiscounts: {
+      type: [
+        {
+          groupSize: { type: Number, enum: [3, 5, 7, 10], required: true },
+          discountPerPerson: { type: Number, required: true, min: 0 },
+        },
+      ],
+      default: [],
     },
 
         isVisible: {

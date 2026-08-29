@@ -2,7 +2,7 @@ import type { RequestHandler } from 'express'
 import type { FilterQuery } from 'mongoose'
 import Event, { type EventVenue, type IEvent } from '../models/Event'
 import OrganizerProfile from '../models/OrganizerProfile'
-import TicketTier from '../models/TicketTier'
+import TicketTier, { ALLOWED_GROUP_SIZES } from '../models/TicketTier'
 import * as emailService from '../services/email.service'
 interface CreateEventBody {
   title?: string
@@ -164,6 +164,7 @@ interface CreateTierBody {
   minPerOrder?: number
   perks?: string[]
   isEarlyBird?: boolean
+  groupDiscounts?: { groupSize: number; discountPerPerson: number }[]
 }
 
 // @route   POST /api/events/:eventId/tiers
@@ -187,6 +188,7 @@ export const createTicketTier: RequestHandler<{ eventId: string }, unknown, Crea
       minPerOrder,
       perks,
       isEarlyBird,
+      groupDiscounts,
     } = req.body
 
     // Step 1 — confirm the event exists and belongs to this organizer
@@ -229,11 +231,47 @@ export const createTicketTier: RequestHandler<{ eventId: string }, unknown, Crea
       })
     }
 
-    if (totalQuantity < 1) {
+        if (totalQuantity < 1) {
       return res.status(400).json({
         success: false,
         message: 'Total quantity must be at least 1',
       })
+    }
+    if (groupDiscounts !== undefined) {
+      if (!Array.isArray(groupDiscounts)) {
+        return res.status(400).json({
+          success: false,
+          message: 'groupDiscounts must be an array',
+        })
+      }
+      const seenSizes = new Set<number>()
+      for (const gd of groupDiscounts) {
+        if (!ALLOWED_GROUP_SIZES.includes(gd.groupSize as (typeof ALLOWED_GROUP_SIZES)[number])) {
+          return res.status(400).json({
+            success: false,
+            message: `Group size must be one of ${ALLOWED_GROUP_SIZES.join(', ')}`,
+          })
+        }
+        if (seenSizes.has(gd.groupSize)) {
+          return res.status(400).json({
+            success: false,
+            message: `Duplicate group size ${gd.groupSize} — each can only be configured once`,
+          })
+        }
+        seenSizes.add(gd.groupSize)
+        if (typeof gd.discountPerPerson !== 'number' || gd.discountPerPerson < 0) {
+          return res.status(400).json({
+            success: false,
+            message: 'Discount per person cannot be negative',
+          })
+        }
+        if (gd.discountPerPerson > price!) {
+          return res.status(400).json({
+            success: false,
+            message: 'Discount per person cannot exceed the base ticket price',
+          })
+        }
+      }
     }
 
     // Step 4 — sales window sanity check, if provided
@@ -268,7 +306,7 @@ export const createTicketTier: RequestHandler<{ eventId: string }, unknown, Crea
     }
 
        // Step 5 — create the tier
-    const tier = await TicketTier.create({
+       const tier = await TicketTier.create({
       event: event._id,
       name,
       description,
@@ -281,6 +319,7 @@ export const createTicketTier: RequestHandler<{ eventId: string }, unknown, Crea
       minPerOrder: minPerOrder || 1,
       perks,
       isEarlyBird: !!isEarlyBird,
+      groupDiscounts: groupDiscounts || [],
     })
 
     res.status(201).json({
