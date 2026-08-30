@@ -68,6 +68,12 @@ const orderSchema = new Schema<IOrder, OrderModel>(
           required: true,
           min: 1,
         },
+        groupSize: {
+          type: Number,
+          required: true,
+          min: 1,
+          default: 1,
+        },
         unitPrice: Number,
         subtotal: Number,
       },

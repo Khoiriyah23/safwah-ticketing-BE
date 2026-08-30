@@ -390,7 +390,7 @@ export const fulfillPaidOrder = async (
   const createdTickets: TicketDocument[] = []
   for (const item of order.items) {
     const tier = await TicketTier.findById(item.tier)
-    const seats = item.quantity * item.groupSize
+    const seats = item.quantity * (item.groupSize || 1)
     await TicketTier.findByIdAndUpdate(item.tier, {
       $inc: { heldCount: -seats, soldCount: seats },
     })
@@ -413,7 +413,7 @@ export const fulfillPaidOrder = async (
           name: item.tierName,
           price: item.unitPrice,
           perks: tier?.perks || [],
-          groupSize: item.groupSize,
+          groupSize: item.groupSize || 1,
         },
         buyerSnapshot: order.buyerSnapshot,
       })
