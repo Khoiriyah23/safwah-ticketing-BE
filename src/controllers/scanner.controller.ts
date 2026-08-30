@@ -58,17 +58,27 @@ export const inviteScanner: RequestHandler<{ eventId: string }, unknown, InviteS
       })
     }
 
-    // Cap per event — keeps door-staff lists manageable
-    const existingCount = await EventScanner.countDocuments({ event: eventId })
-    if (existingCount >= 10) {
-      return res.status(400).json({
-        success: false,
-        message: 'This event already has the maximum of 10 authorized scanners',
-      })
-    }
-
+    // Look up (but don't yet create) the target user, so we can tell
+    // whether this is a re-invite of someone already authorized for this
+    // event — that's a no-op and must never be blocked by the cap below.
     let scannerUser = await User.findOne({ email: email.toLowerCase() })
     let isNewAccount = false
+
+    const alreadyAuthorized = scannerUser
+      ? await EventScanner.exists({ event: eventId, user: scannerUser._id })
+      : null
+
+    // Cap per event — keeps door-staff lists manageable. Only enforced
+    // when this invite would actually consume a new slot.
+    if (!alreadyAuthorized) {
+      const existingCount = await EventScanner.countDocuments({ event: eventId })
+      if (existingCount >= 10) {
+        return res.status(400).json({
+          success: false,
+          message: 'This event already has the maximum of 10 authorized scanners',
+        })
+      }
+    }
 
     if (!scannerUser) {
       if (!fullName) {

@@ -137,10 +137,16 @@ export const createProfile: RequestHandler<unknown, unknown, CreateProfileBody> 
       await User.findByIdAndUpdate(user._id, { role: 'organizer' })
     }
 
+    // Mask the account number in the response, same as getMyProfile/updateProfile
+    const profileObj = profile.toObject()
+    if (profileObj.paystack?.accountNumber) {
+      profileObj.paystack.accountNumber = `•••• ${profileObj.paystack.accountNumber.slice(-4)}`
+    }
+
     res.status(201).json({
       success: true,
       message: 'Organizer profile created successfully',
-      profile,
+      profile: profileObj,
     })
   } catch (error) {
     if (paystackResponseStatus(error) === 422) {
@@ -191,7 +197,7 @@ export const updateProfile: RequestHandler<unknown, unknown, UpdateProfileBody> 
     if (website !== undefined) profile.website = website
     if (businessEmail !== undefined) profile.businessEmail = businessEmail
     if (phone !== undefined) profile.phone = phone
-    
+
     // Only touch bank details if BOTH are provided together — a partial
     // update here would leave verification in an inconsistent state
     const isChangingBank = !!bankCode && !!accountNumber
