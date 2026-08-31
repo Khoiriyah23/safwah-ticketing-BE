@@ -352,3 +352,26 @@ export const sendScannerAddedEmail = async ({
   if (error) throw new Error(error.message || 'Failed to send scanner-added email via Resend')
   return data
 }
+
+export const sendVerificationEmail = async ({
+  user,
+  token,
+}: {
+  user: { fullName: string; email: string }
+  token: string
+}) => {
+  const verifyUrl = `${env.frontendUrl}/verify-email?token=${token}`
+  const body = `
+    <p style="font-size:15px; color:#444;">One last step — confirm your email address to unlock buying tickets and hosting events.</p>
+    <a href="${verifyUrl}" style="display:inline-block; background:#0f1f3d; color:#fff; padding:12px 24px; border-radius:8px; text-decoration:none; font-size:14px; margin-top:12px;">Verify Email Address</a>
+    <p style="font-size:12px; color:#999; margin-top:20px;">This link expires in 24 hours. If you didn't create a Safwah account, you can ignore this email.</p>
+  `
+  const { data, error } = await resend.emails.send({
+    from: env.emailFrom,
+    to: user.email,
+    subject: 'Verify your email — Safwah Ticketing',
+    html: renderOrganizerEmailShell(user.fullName, body),
+  })
+  if (error) throw new Error(error.message || 'Failed to send verification email via Resend')
+  return data
+}
