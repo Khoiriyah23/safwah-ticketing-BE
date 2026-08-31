@@ -307,13 +307,15 @@ export const sendWelcomeEmail = async ({
 export const sendScannerInviteEmail = async ({
   scanner,
   event,
+  eventId,
   setPasswordToken,
 }: {
   scanner: { fullName: string; email: string }
   event: { title: string }
+  eventId: string
   setPasswordToken: string
 }) => {
-  const setPasswordUrl = `${env.frontendUrl}/set-password?token=${setPasswordToken}`
+  const setPasswordUrl = `${env.frontendUrl}/set-password?token=${setPasswordToken}&eventId=${eventId}`
   const body = `
     <p style="font-size:15px; color:#444;">You've been added as a ticket scanner for:</p>
     <h2 style="font-size:20px; margin:20px 0 6px;">${event.title}</h2>
@@ -334,14 +336,18 @@ export const sendScannerInviteEmail = async ({
 export const sendScannerAddedEmail = async ({
   scanner,
   event,
+  eventId,
 }: {
   scanner: { fullName: string; email: string }
   event: { title: string }
+  eventId: string
 }) => {
+  const scanUrl = `${env.frontendUrl}/organizer/scan/${eventId}`
   const body = `
     <p style="font-size:15px; color:#444;">You've been given scanner access for:</p>
     <h2 style="font-size:20px; margin:20px 0 6px;">${event.title}</h2>
-    <p style="font-size:14px; color:#666;">Log in to your existing Safwah account and head to the scan page for this event to check in tickets at the door.</p>
+    <p style="font-size:14px; color:#666; margin-bottom:20px;">Log in to your existing Safwah account, then use the button below to go straight to the scan page for this event.</p>
+    <a href="${scanUrl}" style="display:inline-block; background:#0f1f3d; color:#fff; padding:12px 24px; border-radius:8px; text-decoration:none; font-size:14px;">Go to Scan Page</a>
   `
   const { data, error } = await resend.emails.send({
     from: env.emailFrom,
