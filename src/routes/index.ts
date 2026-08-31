@@ -6,7 +6,6 @@ import ticketRoutes from './ticket.routes'
 import orderRoutes from './order.routes'
 import invitationRoutes from './invitation.routes'
 import adminRoutes from './admin.routes'
-import uploadRoutes from './upload.routes'
 
 // Everything here is mounted under /api in app.ts
 const router = Router()
@@ -22,6 +21,5 @@ router.use('/tickets', ticketRoutes)
 router.use('/orders', orderRoutes)
 router.use('/invitations', invitationRoutes)
 router.use('/admin', adminRoutes)
-router.use('/uploads', uploadRoutes)
 
 export default router

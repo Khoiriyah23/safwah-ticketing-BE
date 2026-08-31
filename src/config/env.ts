@@ -21,7 +21,6 @@ export const env = {
   resendApiKey: required('RESEND_API_KEY'),
   emailFrom: required('EMAIL_FROM'),
   frontendUrl: required('FRONTEND_URL'),
-  cloudinaryUrl: required('CLOUDINARY_URL'),
 
   // Deliberately NOT required() — the API reference is a peripheral feature,
   // so a missing password should not take ticket sales offline. Outside
