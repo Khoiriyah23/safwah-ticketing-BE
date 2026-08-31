@@ -114,11 +114,11 @@ export const inviteScanner: RequestHandler<{ eventId: string }, unknown, InviteS
       await scannerUser.save()
 
       emailService
-        .sendScannerInviteEmail({ scanner: scannerUser, event, setPasswordToken: rawToken })
+        .sendScannerInviteEmail({ scanner: scannerUser, event, eventId: eventId as string, setPasswordToken: rawToken })
         .catch((err) => console.error(`Failed to send scanner invite email for ${scannerUser!._id}`, err))
     } else {
       emailService
-        .sendScannerAddedEmail({ scanner: scannerUser, event })
+        .sendScannerAddedEmail({ scanner: scannerUser, event, eventId: eventId as string })
         .catch((err) => console.error(`Failed to send scanner-added email for ${scannerUser!._id}`, err))
     }
 
