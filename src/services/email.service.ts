@@ -375,5 +375,3 @@ export const sendVerificationEmail = async ({
   if (error) throw new Error(error.message || 'Failed to send verification email via Resend')
   return data
 }
-
-

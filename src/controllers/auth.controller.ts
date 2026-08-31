@@ -58,7 +58,7 @@ export const register: RequestHandler<unknown, unknown, RegisterBody> = async (r
       emailVerificationExpires: new Date(Date.now() + 24 * 60 * 60 * 1000),
     })
 
-     const token = signToken(user)
+    const token = signToken(user)
 
     // Fire-and-forget: a failed email should never block registration.
     emailService
