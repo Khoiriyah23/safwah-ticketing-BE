@@ -4,6 +4,8 @@ import crypto from 'crypto'
 import { signToken, buildAuthResponse } from '../services/jwt.service'
 import * as emailService from '../services/email.service'
 
+const hashToken = (raw: string): string => crypto.createHash('sha256').update(raw).digest('hex')
+
 interface RegisterBody {
   fullName?: string
   email?: string
@@ -42,20 +44,29 @@ export const register: RequestHandler<unknown, unknown, RegisterBody> = async (r
     // Only allow 'buyer' or 'organizer' at signup — never let client set 'admin'
     const safeRole = role === 'organizer' ? 'organizer' : 'buyer'
 
+    // Email verification — generated up front so it's set in the same
+    // write as account creation, not a separate save() afterwards
+    const rawVerificationToken = crypto.randomBytes(32).toString('hex')
+
     const user = await User.create({
       fullName,
       email,
       password,
       phone,
       role: safeRole,
+      emailVerificationToken: hashToken(rawVerificationToken),
+      emailVerificationExpires: new Date(Date.now() + 24 * 60 * 60 * 1000),
     })
 
-     const token = signToken(user)
+    const token = signToken(user)
 
-    // Fire-and-forget: a failed welcome email should never block registration.
+    // Fire-and-forget: a failed email should never block registration.
     emailService
       .sendWelcomeEmail({ user })
       .catch((err) => console.error(`Failed to send welcome email for user ${user._id}`, err))
+    emailService
+      .sendVerificationEmail({ user, token: rawVerificationToken })
+      .catch((err) => console.error(`Failed to send verification email for user ${user._id}`, err))
 
     res.status(201).json(buildAuthResponse(user, token))
   } catch (error) {
@@ -114,6 +125,72 @@ export const setPassword: RequestHandler<unknown, unknown, SetPasswordBody> = as
 
     const jwtToken = signToken(user)
     res.status(200).json(buildAuthResponse(user, jwtToken))
+  } catch (error) {
+    next(error)
+  }
+}
+
+interface VerifyEmailBody {
+  token?: string
+}
+
+// @route   POST /api/auth/verify-email
+// @desc    Confirms a user's email address via the token from their
+//          verification email. Public — no login required, since a user
+//          clicking the link may be on a different device/session.
+export const verifyEmail: RequestHandler<unknown, unknown, VerifyEmailBody> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const { token } = req.body
+    if (!token) {
+      return res.status(400).json({ success: false, message: 'Token is required' })
+    }
+
+    const user = await User.findOne({
+      emailVerificationToken: hashToken(token),
+      emailVerificationExpires: { $gt: new Date() },
+    })
+
+    if (!user) {
+      return res.status(400).json({
+        success: false,
+        message: 'This verification link is invalid or has expired',
+      })
+    }
+
+    user.isVerified = true
+    user.emailVerificationToken = undefined
+    user.emailVerificationExpires = undefined
+    await user.save()
+
+    res.status(200).json({ success: true, message: 'Email verified successfully' })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   POST /api/auth/resend-verification
+// @desc    Re-sends the verification email for the logged-in user.
+// Requires: protect middleware (req.user must exist)
+export const resendVerification: RequestHandler = async (req, res, next) => {
+  try {
+    const user = req.user!
+
+    if (user.isVerified) {
+      return res.status(400).json({ success: false, message: 'Your email is already verified' })
+    }
+
+    const rawVerificationToken = crypto.randomBytes(32).toString('hex')
+    user.emailVerificationToken = hashToken(rawVerificationToken)
+    user.emailVerificationExpires = new Date(Date.now() + 24 * 60 * 60 * 1000)
+    await user.save()
+
+    await emailService.sendVerificationEmail({ user, token: rawVerificationToken })
+
+    res.status(200).json({ success: true, message: 'Verification email sent' })
   } catch (error) {
     next(error)
   }

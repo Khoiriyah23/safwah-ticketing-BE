@@ -41,6 +41,13 @@ export const checkout: RequestHandler<unknown, unknown, CheckoutBody> = async (r
     const { eventId, items } = req.body
     const user = req.user!
 
+    if (!user.isVerified) {
+      return res.status(403).json({
+        success: false,
+        message: 'Please verify your email address before purchasing tickets',
+      })
+    }
+
     // Step 1 — basic request shape validation
     if (!eventId || !Array.isArray(items) || items.length === 0) {
       return res.status(400).json({

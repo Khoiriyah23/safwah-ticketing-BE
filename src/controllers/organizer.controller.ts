@@ -87,6 +87,13 @@ export const createProfile: RequestHandler<unknown, unknown, CreateProfileBody> 
     const { organizationName, description, website, businessEmail, phone, bankCode, bankName, accountNumber } = req.body
     const user = req.user!
 
+    if (!user.isVerified) {
+      return res.status(403).json({
+        success: false,
+        message: 'Please verify your email address before creating an organizer profile',
+      })
+    }
+
     if (!organizationName || !bankCode || !accountNumber) {
       return res.status(400).json({
         success: false,
