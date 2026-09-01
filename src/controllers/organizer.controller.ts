@@ -73,6 +73,7 @@ interface CreateProfileBody {
   bankCode?: string
   bankName?: string
   accountNumber?: string
+  logo?: string
 }
 
 // @route   POST /api/organizers/profile
@@ -84,7 +85,7 @@ export const createProfile: RequestHandler<unknown, unknown, CreateProfileBody> 
   next
 ) => {
   try {
-    const { organizationName, description, website, businessEmail, phone, bankCode, bankName, accountNumber } = req.body
+    const { organizationName, description, website, businessEmail, phone, bankCode, bankName, accountNumber, logo } = req.body
     const user = req.user!
 
     if (!user.isVerified) {
@@ -128,6 +129,7 @@ export const createProfile: RequestHandler<unknown, unknown, CreateProfileBody> 
       website,
       businessEmail,
       phone,
+      logo: logo || null,
       paystack: {
         subaccountCode: subaccount.subaccount_code,
         businessName: organizationName,
@@ -174,6 +176,7 @@ interface UpdateProfileBody {
   bankCode?: string
   bankName?: string
   accountNumber?: string
+  logo?: string
 }
 
 // @route   PATCH /api/organizers/profile
@@ -188,7 +191,7 @@ export const updateProfile: RequestHandler<unknown, unknown, UpdateProfileBody> 
   next
 ) => {
   try {
-       const { organizationName, description, website, businessEmail, phone, bankCode, bankName, accountNumber } = req.body
+       const { organizationName, description, website, businessEmail, phone, bankCode, bankName, accountNumber, logo } = req.body
     const user = req.user!
 
     const profile = await OrganizerProfile.findOne({ user: user._id })
@@ -204,6 +207,7 @@ export const updateProfile: RequestHandler<unknown, unknown, UpdateProfileBody> 
     if (website !== undefined) profile.website = website
     if (businessEmail !== undefined) profile.businessEmail = businessEmail
     if (phone !== undefined) profile.phone = phone
+    if (logo !== undefined) profile.logo = logo || null
 
     // Only touch bank details if BOTH are provided together — a partial
     // update here would leave verification in an inconsistent state
