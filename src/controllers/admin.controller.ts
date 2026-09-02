@@ -529,3 +529,90 @@ export const deleteEvent: RequestHandler<{ id: string }> = async (req, res, next
     next(error)
   }
 }
+
+
+// @route   GET /api/admin/stats/timeseries
+// @desc    Daily trend data for the last N days (default 30) — powers the
+//          dashboard sparklines and revenue/ticket-mix charts.
+export const getStatsTimeseries: RequestHandler = async (req, res, next) => {
+  try {
+    const days = Math.min(Number(req.query.days) || 30, 90)
+    const since = new Date()
+    since.setUTCHours(0, 0, 0, 0)
+    since.setUTCDate(since.getUTCDate() - (days - 1))
+
+    const dateKeys: string[] = []
+    for (let i = 0; i < days; i++) {
+      const d = new Date(since)
+      d.setUTCDate(d.getUTCDate() + i)
+      dateKeys.push(d.toISOString().slice(0, 10))
+    }
+
+    const [userSignups, eventCreations, ticketRevenue] = await Promise.all([
+      User.aggregate<{ _id: string; count: number }>([
+        { $match: { createdAt: { $gte: since } } },
+        { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }, count: { $sum: 1 } } },
+      ]),
+      Event.aggregate<{ _id: string; count: number }>([
+        { $match: { createdAt: { $gte: since } } },
+        { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }, count: { $sum: 1 } } },
+      ]),
+      Order.aggregate<{ _id: string; revenue: number; tickets: number }>([
+        { $match: { status: 'paid', paidAt: { $gte: since } } },
+        {
+          $group: {
+            _id: { $dateToString: { format: '%Y-%m-%d', date: '$paidAt' } },
+            revenue: { $sum: '$platformFee' },
+            tickets: { $sum: { $sum: '$items.quantity' } },
+          },
+        },
+      ]),
+    ])
+
+    const toMap = <T extends { _id: string }>(arr: T[]) =>
+      new Map(arr.map((row) => [row._id, row]))
+    const userMap = toMap(userSignups)
+    const eventMap = toMap(eventCreations)
+    const revenueMap = toMap(ticketRevenue)
+
+    const users = dateKeys.map((d) => userMap.get(d)?.count ?? 0)
+    const events = dateKeys.map((d) => eventMap.get(d)?.count ?? 0)
+    const revenue = dateKeys.map((d) => revenueMap.get(d)?.revenue ?? 0)
+    const ticketsSold = dateKeys.map((d) => revenueMap.get(d)?.tickets ?? 0)
+
+    const ticketMixResult = await Order.aggregate<{ _id: string; count: number }>([
+      { $match: { status: 'paid' } },
+      {
+        $lookup: {
+          from: 'events',
+          localField: 'event',
+          foreignField: '_id',
+          as: 'eventDoc',
+        },
+      },
+      { $unwind: '$eventDoc' },
+      {
+        $group: {
+          _id: '$eventDoc.eventType',
+          count: { $sum: { $sum: '$items.quantity' } },
+        },
+      },
+    ])
+    const ticketMix = ticketMixResult.map((row) => ({
+      type: row._id === 'invitation' ? 'Invitation' : 'Paid',
+      count: row.count,
+    }))
+
+    res.status(200).json({
+      success: true,
+      days: dateKeys,
+      users,
+      events,
+      revenue,
+      ticketsSold,
+      ticketMix,
+    })
+  } catch (error) {
+    next(error)
+  }
+}

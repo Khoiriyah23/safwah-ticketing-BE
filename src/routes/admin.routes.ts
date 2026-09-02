@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import {
   getStats,
+  getStatsTimeseries,
   getUsers,
   updateUserRole,
   deleteUser,
@@ -22,6 +23,7 @@ const router = Router()
 router.use(protect, restrictTo('admin'))
 
 router.get('/stats', getStats)
+router.get('/stats/timeseries', getStatsTimeseries)
 router.get('/users', getUsers)
 router.patch('/users/:id/role', updateUserRole)
 router.delete('/users/:id', deleteUser)
