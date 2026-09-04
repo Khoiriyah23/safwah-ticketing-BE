@@ -130,6 +130,48 @@ export const setPassword: RequestHandler<unknown, unknown, SetPasswordBody> = as
   }
 }
 
+interface ForgotPasswordBody {
+  email?: string
+}
+
+// @route   POST /api/auth/forgot-password
+// @desc    Sends a password reset link to the given email if an account
+//          exists. Always returns a generic success message regardless
+//          of whether the email matched, so the endpoint can't be used
+//          to enumerate which emails have accounts.
+export const forgotPassword: RequestHandler<unknown, unknown, ForgotPasswordBody> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const { email } = req.body
+    if (!email) {
+      return res.status(400).json({ success: false, message: 'Email is required' })
+    }
+
+    const user = await User.findOne({ email: email.toLowerCase() })
+    if (user) {
+      const rawToken = crypto.randomBytes(32).toString('hex')
+      user.passwordResetToken = hashToken(rawToken)
+      user.passwordResetExpires = new Date(Date.now() + 60 * 60 * 1000)
+      await user.save()
+
+      emailService
+        .sendPasswordResetEmail({ user, token: rawToken })
+        .catch((err) => console.error(`Failed to send password reset email for ${user._id}`, err))
+    }
+
+    // Same response whether or not the email matched an account
+    res.status(200).json({
+      success: true,
+      message: 'If an account exists for that email, a reset link has been sent.',
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
 interface VerifyEmailBody {
   token?: string
 }

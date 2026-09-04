@@ -307,13 +307,15 @@ export const sendWelcomeEmail = async ({
 export const sendScannerInviteEmail = async ({
   scanner,
   event,
+  eventId,
   setPasswordToken,
 }: {
   scanner: { fullName: string; email: string }
   event: { title: string }
+  eventId: string
   setPasswordToken: string
 }) => {
-  const setPasswordUrl = `${env.frontendUrl}/set-password?token=${setPasswordToken}`
+  const setPasswordUrl = `${env.frontendUrl}/set-password?token=${setPasswordToken}&eventId=${eventId}`
   const body = `
     <p style="font-size:15px; color:#444;">You've been added as a ticket scanner for:</p>
     <h2 style="font-size:20px; margin:20px 0 6px;">${event.title}</h2>
@@ -334,14 +336,18 @@ export const sendScannerInviteEmail = async ({
 export const sendScannerAddedEmail = async ({
   scanner,
   event,
+  eventId,
 }: {
   scanner: { fullName: string; email: string }
   event: { title: string }
+  eventId: string
 }) => {
+  const scanUrl = `${env.frontendUrl}/organizer/scan/${eventId}`
   const body = `
     <p style="font-size:15px; color:#444;">You've been given scanner access for:</p>
     <h2 style="font-size:20px; margin:20px 0 6px;">${event.title}</h2>
-    <p style="font-size:14px; color:#666;">Log in to your existing Safwah account and head to the scan page for this event to check in tickets at the door.</p>
+    <p style="font-size:14px; color:#666; margin-bottom:20px;">Log in to your existing Safwah account, then use the button below to go straight to the scan page for this event.</p>
+    <a href="${scanUrl}" style="display:inline-block; background:#0f1f3d; color:#fff; padding:12px 24px; border-radius:8px; text-decoration:none; font-size:14px;">Go to Scan Page</a>
   `
   const { data, error } = await resend.emails.send({
     from: env.emailFrom,
@@ -373,5 +379,29 @@ export const sendVerificationEmail = async ({
     html: renderOrganizerEmailShell(user.fullName, body),
   })
   if (error) throw new Error(error.message || 'Failed to send verification email via Resend')
+  return data
+}
+
+
+export const sendPasswordResetEmail = async ({
+  user,
+  token,
+}: {
+  user: { fullName: string; email: string }
+  token: string
+}) => {
+  const resetUrl = `${env.frontendUrl}/set-password?token=${token}&mode=reset`
+  const body = `
+    <p style="font-size:15px; color:#444;">We received a request to reset your Safwah Ticketing password.</p>
+    <a href="${resetUrl}" style="display:inline-block; background:#0f1f3d; color:#fff; padding:12px 24px; border-radius:8px; text-decoration:none; font-size:14px; margin-top:12px;">Reset Password</a>
+    <p style="font-size:12px; color:#999; margin-top:20px;">This link expires in 1 hour. If you didn't request this, you can safely ignore this email — your password will not be changed.</p>
+  `
+  const { data, error } = await resend.emails.send({
+    from: env.emailFrom,
+    to: user.email,
+    subject: 'Reset your password — Safwah Ticketing',
+    html: renderOrganizerEmailShell(user.fullName, body),
+  })
+  if (error) throw new Error(error.message || 'Failed to send password reset email via Resend')
   return data
 }
