@@ -2,8 +2,9 @@ import type { RequestHandler } from 'express'
 import type { FilterQuery } from 'mongoose'
 import User, { type IUser } from '../models/User'
 import Event, { type IEvent } from '../models/Event'
-import Order from '../models/Order'
+import Order, { type IOrder } from '../models/Order'
 import Ticket from '../models/Ticket'
+import TicketTier from '../models/TicketTier'
 import OrganizerProfile, { type IOrganizerProfile } from '../models/OrganizerProfile'
 
 // @route   GET /api/admin/stats
@@ -286,6 +287,330 @@ export const updateOrganizerApproval: RequestHandler<{ id: string }, unknown, Ap
       success: true,
       message: `Organizer ${isApproved ? 'approved' : 'rejected'}`,
       profile,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+interface TransactionQuery {
+  page?: string
+  limit?: string
+  status?: string
+  eventId?: string
+  organizerId?: string
+  dateFrom?: string
+  dateTo?: string
+}
+
+// @route   GET /api/admin/transactions
+// @desc    Full financial ledger — every order with organizer/buyer detail,
+//          filterable by event, organizer, status, and date range.
+export const getTransactions: RequestHandler<unknown, unknown, unknown, TransactionQuery> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const { page, limit, status, eventId, organizerId, dateFrom, dateTo } = req.query
+
+    const filter: FilterQuery<IOrder> = {}
+    if (status) filter.status = status
+    if (eventId) filter.event = eventId
+    if (dateFrom || dateTo) {
+      filter.createdAt = {}
+      if (dateFrom) filter.createdAt.$gte = new Date(dateFrom)
+      if (dateTo) filter.createdAt.$lte = new Date(dateTo)
+    }
+
+    if (organizerId) {
+      const organizerEvents = await Event.find({ organizer: organizerId }).select('_id')
+      filter.event = { $in: organizerEvents.map((e) => e._id) }
+    }
+
+    const pageNum = Number(page) || 1
+    const limitNum = Number(limit) || 20
+
+    const total = await Order.countDocuments(filter)
+    const orders = await Order.find(filter)
+      .populate({
+        path: 'event',
+        select: 'title organizer',
+        populate: { path: 'organizer', select: 'fullName email' },
+      })
+      .populate('buyer', 'fullName email')
+      .sort({ createdAt: -1 })
+      .skip((pageNum - 1) * limitNum)
+      .limit(limitNum)
+
+    res.status(200).json({
+      success: true,
+      total,
+      page: pageNum,
+      totalPages: Math.ceil(total / limitNum),
+      orders,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   GET /api/admin/organizers/payouts
+// @desc    Per-organizer totals across all their paid orders — tickets
+//          sold, amount due to them, platform fee earned from them.
+export const getOrganizerPayoutSummary: RequestHandler = async (_req, res, next) => {
+  try {
+    const paidOrders = await Order.find({ status: 'paid' }).populate({
+      path: 'event',
+      select: 'title organizer createdAt',
+      populate: { path: 'organizer', select: 'fullName email createdAt' },
+    })
+
+    const byOrganizer = new Map
+    <
+      string,
+      {
+        organizerId: string
+        organizerName: string
+        organizerEmail: string
+        organizerJoinedAt: Date
+        totalTicketsSold: number
+        totalAmountDue: number
+        totalPlatformFee: number
+        eventIds: Set<string>
+      }
+    >()
+
+    for (const order of paidOrders) {
+      const event = order.event as unknown as {
+        _id: { toString(): string }
+        organizer?: { _id: { toString(): string }; fullName: string; email: string }
+      }
+      if (!event?.organizer) continue
+
+      const organizerId = event.organizer._id.toString()
+      const ticketCount = order.items.reduce((sum, i) => sum + i.quantity, 0)
+
+      if (!byOrganizer.has(organizerId)) {
+        byOrganizer.set(organizerId, {
+          organizerId,
+          organizerName: event.organizer.fullName,
+          organizerEmail: event.organizer.email,
+          organizerJoinedAt: (event.organizer as unknown as { createdAt: Date }).createdAt,
+          totalTicketsSold: 0,
+          totalAmountDue: 0,
+          totalPlatformFee: 0,
+          eventIds: new Set(),
+        })
+      }
+
+      const entry = byOrganizer.get(organizerId)!
+      entry.totalTicketsSold += ticketCount
+      entry.totalAmountDue += order.subtotal
+      entry.totalPlatformFee += order.platformFee
+      entry.eventIds.add(event._id.toString())
+    }
+
+    const organizers = Array.from(byOrganizer.values())
+      .map(({ eventIds, ...rest }) => ({ ...rest, eventCount: eventIds.size }))
+      .sort((a, b) => b.totalAmountDue - a.totalAmountDue)
+
+    res.status(200).json({ success: true, organizers })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   GET /api/admin/organizers/:id/payouts
+// @desc    Per-event breakdown for a single organizer — drill-down from
+//          the summary above.
+export const getOrganizerPayoutDetail: RequestHandler<{ id: string }> = async (req, res, next) => {
+  try {
+    const events = await Event.find({ organizer: req.params.id }).select(
+      'title status startDate createdAt'
+    )
+    const eventIds = events.map((e) => e._id)
+
+    const paidOrders = await Order.find({ event: { $in: eventIds }, status: 'paid' })
+
+    const byEvent = new Map
+    <
+      string,
+      { ticketsSold: number; amountDue: number; platformFee: number; lastPaidAt: Date | null }
+    >()
+    for (const order of paidOrders) {
+      const eventId = order.event.toString()
+      const ticketCount = order.items.reduce((sum, i) => sum + i.quantity, 0)
+      if (!byEvent.has(eventId)) {
+        byEvent.set(eventId, { ticketsSold: 0, amountDue: 0, platformFee: 0, lastPaidAt: null })
+      }
+      const entry = byEvent.get(eventId)!
+      entry.ticketsSold += ticketCount
+      entry.amountDue += order.subtotal
+      entry.platformFee += order.platformFee
+      if (order.paidAt && (!entry.lastPaidAt || order.paidAt > entry.lastPaidAt)) {
+        entry.lastPaidAt = order.paidAt
+      }
+    }
+
+    const result = events
+      .map((e) => {
+        const totals = byEvent.get(e._id.toString())
+        return {
+          eventId: e._id,
+          title: e.title,
+          status: e.status,
+          startDate: e.startDate,
+          createdAt: e.createdAt,
+          lastPaidAt: totals?.lastPaidAt ?? null,
+          ticketsSold: totals?.ticketsSold ?? 0,
+          amountDue: totals?.amountDue ?? 0,
+          platformFee: totals?.platformFee ?? 0,
+        }
+      })
+      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+
+    res.status(200).json({ success: true, events: result })
+  } catch (error) {
+    next(error)
+  }
+}
+
+interface SetEventStatusBody {
+  status?: string
+}
+
+// @route   PATCH /api/admin/events/:id/status
+// @desc    Admin-only: move an event between draft and published — used to
+//          clear stale/test events off the public Browse Events page
+//          without deleting their data, ahead of official launch.
+export const adminSetEventStatus: RequestHandler<{ id: string }, unknown, SetEventStatusBody> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const { status } = req.body
+    if (!status || !['draft', 'published'].includes(status)) {
+      return res.status(400).json({ success: false, message: 'status must be draft or published' })
+    }
+
+    const event = await Event.findByIdAndUpdate(req.params.id, { status }, { new: true })
+    if (!event) {
+      return res.status(404).json({ success: false, message: 'Event not found' })
+    }
+
+    res.status(200).json({ success: true, message: `Event set to ${status}`, event })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   DELETE /api/admin/events/:id
+// @desc    Permanently delete an event and its ticket tiers/tickets.
+//          Paid Order records are deliberately left untouched — they're
+//          the platform's financial history and must survive even if the
+//          event itself is removed. The frontend warns the admin with the
+//          revenue figure before calling this, since it does NOT block on
+//          existing paid orders.
+export const deleteEvent: RequestHandler<{ id: string }> = async (req, res, next) => {
+  try {
+    const event = await Event.findById(req.params.id)
+    if (!event) {
+      return res.status(404).json({ success: false, message: 'Event not found' })
+    }
+
+    await TicketTier.deleteMany({ event: event._id })
+    await Ticket.deleteMany({ event: event._id })
+    await Event.findByIdAndDelete(event._id)
+
+    res.status(200).json({ success: true, message: 'Event deleted' })
+  } catch (error) {
+    next(error)
+  }
+}
+
+
+// @route   GET /api/admin/stats/timeseries
+// @desc    Daily trend data for the last N days (default 30) — powers the
+//          dashboard sparklines and revenue/ticket-mix charts.
+export const getStatsTimeseries: RequestHandler = async (req, res, next) => {
+  try {
+    const days = Math.min(Number(req.query.days) || 30, 90)
+    const since = new Date()
+    since.setUTCHours(0, 0, 0, 0)
+    since.setUTCDate(since.getUTCDate() - (days - 1))
+
+    const dateKeys: string[] = []
+    for (let i = 0; i < days; i++) {
+      const d = new Date(since)
+      d.setUTCDate(d.getUTCDate() + i)
+      dateKeys.push(d.toISOString().slice(0, 10))
+    }
+
+    const [userSignups, eventCreations, ticketRevenue] = await Promise.all([
+      User.aggregate<{ _id: string; count: number }>([
+        { $match: { createdAt: { $gte: since } } },
+        { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }, count: { $sum: 1 } } },
+      ]),
+      Event.aggregate<{ _id: string; count: number }>([
+        { $match: { createdAt: { $gte: since } } },
+        { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } }, count: { $sum: 1 } } },
+      ]),
+      Order.aggregate<{ _id: string; revenue: number; tickets: number }>([
+        { $match: { status: 'paid', paidAt: { $gte: since } } },
+        {
+          $group: {
+            _id: { $dateToString: { format: '%Y-%m-%d', date: '$paidAt' } },
+            revenue: { $sum: '$platformFee' },
+            tickets: { $sum: { $sum: '$items.quantity' } },
+          },
+        },
+      ]),
+    ])
+
+    const toMap = <T extends { _id: string }>(arr: T[]) =>
+      new Map(arr.map((row) => [row._id, row]))
+    const userMap = toMap(userSignups)
+    const eventMap = toMap(eventCreations)
+    const revenueMap = toMap(ticketRevenue)
+
+    const users = dateKeys.map((d) => userMap.get(d)?.count ?? 0)
+    const events = dateKeys.map((d) => eventMap.get(d)?.count ?? 0)
+    const revenue = dateKeys.map((d) => revenueMap.get(d)?.revenue ?? 0)
+    const ticketsSold = dateKeys.map((d) => revenueMap.get(d)?.tickets ?? 0)
+
+    const ticketMixResult = await Order.aggregate<{ _id: string; count: number }>([
+      { $match: { status: 'paid' } },
+      {
+        $lookup: {
+          from: 'events',
+          localField: 'event',
+          foreignField: '_id',
+          as: 'eventDoc',
+        },
+      },
+      { $unwind: '$eventDoc' },
+      {
+        $group: {
+          _id: '$eventDoc.eventType',
+          count: { $sum: { $sum: '$items.quantity' } },
+        },
+      },
+    ])
+    const ticketMix = ticketMixResult.map((row) => ({
+      type: row._id === 'invitation' ? 'Invitation' : 'Paid',
+      count: row.count,
+    }))
+
+    res.status(200).json({
+      success: true,
+      days: dateKeys,
+      users,
+      events,
+      revenue,
+      ticketsSold,
+      ticketMix,
     })
   } catch (error) {
     next(error)
