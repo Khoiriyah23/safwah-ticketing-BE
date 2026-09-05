@@ -5,16 +5,20 @@ import Ticket from '../models/Ticket'
 import * as paystackService from '../services/paystack.service'
 import * as qrcodeService from '../services/qrcode.service'
 import * as emailService from '../services/email.service'
-import { INVITATION_PACKAGES, BUFFER_CAPACITY, getPackageByGuests } from '../config/invitationPackages'
+import GuestPackage from '../models/GuestPackage'
+
+// Free extra guests granted per package purchase, on top of the paid guest count.
+const BUFFER_CAPACITY = 10
 
 // @route   GET /api/invitations/packages
 // @desc    Public — list the fixed guest packages available for purchase
 export const listPackages: RequestHandler = async (_req, res, next) => {
   try {
-    const packages = INVITATION_PACKAGES.map((pkg) => ({
+    const docs = await GuestPackage.find({ isActive: true }).sort({ guests: 1 })
+    const packages = docs.map((pkg) => ({
       guests: pkg.guests,
-      pricePerGuest: pkg.pricePerGuest,
-      totalCostKobo: pkg.guests * pkg.pricePerGuest,
+      pricePerGuest: Math.round(pkg.priceKobo / pkg.guests),
+      totalCostKobo: pkg.priceKobo,
       effectiveCapacity: pkg.guests + BUFFER_CAPACITY, // includes the free buffer
     }))
 
@@ -64,14 +68,21 @@ export const purchasePackage: RequestHandler<{ eventId: string }, unknown, Purch
         })
       }
 
-      // Step 2 — validate the requested package against our fixed list
-      const pkg = typeof guests === 'number' ? getPackageByGuests(guests) : null
+      // Step 2 — validate the requested package against the admin-managed list
+      const pkgDoc = typeof guests === 'number' ? await GuestPackage.findOne({ guests, isActive: true }) : null
 
-      if (!pkg) {
+      if (!pkgDoc) {
+        const available = await GuestPackage.find({ isActive: true }).sort({ guests: 1 })
         return res.status(400).json({
           success: false,
-          message: `Invalid package. Choose from: ${INVITATION_PACKAGES.map((p) => p.guests).join(', ')} guests`,
+          message: `Invalid package. Choose from: ${available.map((p) => p.guests).join(', ')} guests`,
         })
+      }
+
+      const pkg = {
+        guests: pkgDoc.guests,
+        pricePerGuest: Math.round(pkgDoc.priceKobo / pkgDoc.guests),
+        totalCostKobo: pkgDoc.priceKobo,
       }
 
       // Step 3 — initialize payment with Paystack, 100% to our main account
