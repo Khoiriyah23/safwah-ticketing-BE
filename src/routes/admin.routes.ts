@@ -13,7 +13,11 @@ import {
   getOrganizerPayoutSummary,
   getOrganizerPayoutDetail,
   adminSetEventStatus,
-  deleteEvent
+  deleteEvent,
+  getGuestPackages,
+  createGuestPackage,
+  updateGuestPackage,
+  deleteGuestPackage
 } from '../controllers/admin.controller'
 import { protect, restrictTo } from '../middleware/auth.middleware'
 
@@ -36,5 +40,9 @@ router.patch('/organizers/:id/approve', updateOrganizerApproval)
 router.get('/organizers/payouts', getOrganizerPayoutSummary)
 router.get('/organizers/:id/payouts', getOrganizerPayoutDetail)
 router.get('/transactions', getTransactions)
+router.get('/guest-packages', getGuestPackages)
+router.post('/guest-packages', createGuestPackage)
+router.patch('/guest-packages/:id', updateGuestPackage)
+router.delete('/guest-packages/:id', deleteGuestPackage)
 
 export default router
