@@ -470,14 +470,33 @@ if (eventType === 'paid' || eventType === 'invitation') {
     const limitNum = Math.min(Math.max(parseInt(limit ?? '12', 10) || 12, 1), 50) // cap at 50 per page
     const skip = (pageNum - 1) * limitNum
 
-    const [events, total] = await Promise.all([
+        const [events, total] = await Promise.all([
       Event.find(filter)
-        .sort({ startDate: isPastTimeframe ? -1 : 1 }) // upcoming: soonest first; past: most recent first
+        .sort({ startDate: isPastTimeframe ? -1 : 1 })
         .skip(skip)
         .limit(limitNum)
-        .select('-paystackSubaccountCode'), // never expose this publicly
+        .select('-paystackSubaccountCode'),
       Event.countDocuments(filter),
     ])
+
+    // Attach each event's lowest active/visible tier price for card display —
+    // full tier details are only needed on the single-event detail page.
+    const eventIds = events.map((ev) => ev._id)
+    const lowestTiers = await TicketTier.aggregate([
+      { $match: { event: { $in: eventIds }, isVisible: true, isActive: true } },
+      { $sort: { price: 1 } },
+      { $group: { _id: '$event', price: { $first: '$price' } } },
+    ])
+    const priceByEventId = new Map(
+      lowestTiers.map((t) => [t._id.toString(), t.price])
+    )
+    const eventsWithPricing = events.map((ev) => {
+      const lowestPrice = priceByEventId.get(ev._id.toString())
+      return {
+        ...ev.toObject(),
+        tiers: lowestPrice !== undefined ? [{ price: lowestPrice }] : [],
+      }
+    })
 
     res.status(200).json({
       success: true,
@@ -485,7 +504,7 @@ if (eventType === 'paid' || eventType === 'invitation') {
       total,
       page: pageNum,
       totalPages: Math.ceil(total / limitNum),
-      events,
+      events: eventsWithPricing,
     })
   } catch (error) {
     next(error)
