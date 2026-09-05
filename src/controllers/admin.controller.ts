@@ -6,6 +6,7 @@ import Order, { type IOrder } from '../models/Order'
 import Ticket from '../models/Ticket'
 import TicketTier from '../models/TicketTier'
 import OrganizerProfile, { type IOrganizerProfile } from '../models/OrganizerProfile'
+import GuestPackage from '../models/GuestPackage'
 
 // @route   GET /api/admin/stats
 // @desc    Platform overview stats
@@ -612,6 +613,120 @@ export const getStatsTimeseries: RequestHandler = async (req, res, next) => {
       ticketsSold,
       ticketMix,
     })
+  } catch (error) {
+    next(error)
+  }
+}
+
+
+// @route   GET /api/admin/guest-packages
+// @desc    List all invitation-event guest packages, including inactive ones
+export const getGuestPackages: RequestHandler = async (_req, res, next) => {
+  try {
+    const packages = await GuestPackage.find().sort({ guests: 1 })
+    res.status(200).json({ success: true, packages })
+  } catch (error) {
+    next(error)
+  }
+}
+
+interface CreateGuestPackageBody {
+  guests?: number
+  priceKobo?: number
+}
+
+// @route   POST /api/admin/guest-packages
+// @desc    Create a new guest package tier
+export const createGuestPackage: RequestHandler<unknown, unknown, CreateGuestPackageBody> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const { guests, priceKobo } = req.body
+
+    if (typeof guests !== 'number' || guests < 1) {
+      return res.status(400).json({ success: false, message: 'guests must be a positive number' })
+    }
+
+    if (typeof priceKobo !== 'number' || priceKobo < 0) {
+      return res.status(400).json({ success: false, message: 'priceKobo must be a non-negative number' })
+    }
+
+    const existing = await GuestPackage.findOne({ guests })
+    if (existing) {
+      return res.status(400).json({ success: false, message: `A package for ${guests} guests already exists` })
+    }
+
+    const pkg = await GuestPackage.create({ guests, priceKobo })
+
+    res.status(201).json({ success: true, message: 'Package created', package: pkg })
+  } catch (error) {
+    next(error)
+  }
+}
+
+interface UpdateGuestPackageBody {
+  guests?: number
+  priceKobo?: number
+  isActive?: boolean
+}
+
+// @route   PATCH /api/admin/guest-packages/:id
+// @desc    Update a guest package's guest count, price, or active status
+export const updateGuestPackage: RequestHandler<{ id: string }, unknown, UpdateGuestPackageBody> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const { guests, priceKobo, isActive } = req.body
+    const update: UpdateGuestPackageBody = {}
+
+    if (guests !== undefined) {
+      if (typeof guests !== 'number' || guests < 1) {
+        return res.status(400).json({ success: false, message: 'guests must be a positive number' })
+      }
+      update.guests = guests
+    }
+
+    if (priceKobo !== undefined) {
+      if (typeof priceKobo !== 'number' || priceKobo < 0) {
+        return res.status(400).json({ success: false, message: 'priceKobo must be a non-negative number' })
+      }
+      update.priceKobo = priceKobo
+    }
+
+    if (isActive !== undefined) {
+      if (typeof isActive !== 'boolean') {
+        return res.status(400).json({ success: false, message: 'isActive must be a boolean' })
+      }
+      update.isActive = isActive
+    }
+
+    const pkg = await GuestPackage.findByIdAndUpdate(req.params.id, update, { new: true })
+
+    if (!pkg) {
+      return res.status(404).json({ success: false, message: 'Package not found' })
+    }
+
+    res.status(200).json({ success: true, message: 'Package updated', package: pkg })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   DELETE /api/admin/guest-packages/:id
+// @desc    Permanently delete a guest package tier
+export const deleteGuestPackage: RequestHandler<{ id: string }> = async (req, res, next) => {
+  try {
+    const pkg = await GuestPackage.findByIdAndDelete(req.params.id)
+
+    if (!pkg) {
+      return res.status(404).json({ success: false, message: 'Package not found' })
+    }
+
+    res.status(200).json({ success: true, message: 'Package deleted' })
   } catch (error) {
     next(error)
   }
