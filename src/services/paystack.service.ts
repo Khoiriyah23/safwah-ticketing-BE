@@ -44,6 +44,8 @@ export interface VerifiedTransaction {
   status: string
   amount: number
   reference: string
+  paid_at?: string
+  metadata?: { guests?: number; [key: string]: unknown }
   [key: string]: unknown
 }
 
@@ -162,11 +164,13 @@ export const initializeDirectTransaction = async ({
   amountKobo,
   reference,
   metadata,
+  callbackUrl,
 }: {
   email: string
   amountKobo: number
   reference: string
   metadata?: Record<string, unknown>
+  callbackUrl?: string
 }): Promise<InitializedTransaction> => {
   const { data } = await paystackApi.post<PaystackResponse<InitializedTransaction>>(
     '/transaction/initialize',
@@ -174,7 +178,7 @@ export const initializeDirectTransaction = async ({
       email,
       amount: amountKobo,
       reference,
-      callback_url: `${env.frontendUrl}/payment/verify`,
+      callback_url: callbackUrl ?? `${env.frontendUrl}/payment/verify`,
       metadata,
     }
   )
