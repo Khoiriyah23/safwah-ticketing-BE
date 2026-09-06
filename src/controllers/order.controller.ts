@@ -370,6 +370,7 @@ interface PaystackWebhookEvent {
     reference: string
     status: string
     amount: number
+    metadata?: { guests?: number; eventId?: string; [key: string]: unknown }
   }
 }
 
@@ -451,8 +452,67 @@ export const fulfillPaidOrder = async (
   return { success: true, message: 'Order processed and tickets generated' }
 }
 
-// @route   POST /api/orders/webhook
-// @desc    Paystack calls this automatically after every transaction event.
+// @route   POST /api/orders/verify/:reference
+// @desc    Called by the frontend immediately after the buyer returns from
+//          Paystack checkout. Verifies the transaction directly with
+//          Paystack's API and fulfills the order right away, instead of
+//          waiting on the webhook — gives the buyer their ticket instantly
+//          rather than depending on webhook delivery timing.
+export const verifyOrderPayment: RequestHandler<{ reference: string }> = async (req, res, next) => {
+  try {
+    const { reference } = req.params
+    const user = req.user!
+
+    const order = await Order.findOne({ paystackReference: reference })
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found' })
+    }
+
+    if (order.buyer.toString() !== user._id.toString()) {
+      return res.status(403).json({ success: false, message: 'You do not have permission to view this order' })
+    }
+
+    // Fast path — the webhook (or an earlier call to this endpoint) already
+    // fulfilled this order. Just return the tickets.
+    if (order.status === 'paid') {
+      const tickets = await Ticket.find({ order: order._id })
+      return res.status(200).json({ success: true, status: 'paid', tickets })
+    }
+
+    if (order.status === 'failed' || order.status === 'cancelled' || order.status === 'refunded') {
+      return res.status(200).json({ success: true, status: order.status, tickets: [] })
+    }
+
+    // Order is still "pending" from our side — ask Paystack directly rather
+    // than waiting for their webhook to arrive.
+    const verification = await paystackService.verifyTransaction(reference)
+
+    if (verification.status !== 'success') {
+      // Not necessarily a failure — bank transfer/USSD can still be
+      // clearing. Leave the order pending and let the frontend retry.
+      return res.status(200).json({ success: true, status: verification.status, tickets: [] })
+    }
+
+    if (verification.amount !== order.totalAmount) {
+      console.error(
+        `Amount mismatch for order ${order._id} on direct verify: expected ${order.totalAmount}, got ${verification.amount}`
+      )
+      order.status = 'failed'
+      await order.save()
+      return res.status(400).json({ success: false, message: 'Amount mismatch, order flagged as failed' })
+    }
+
+    const paidAt = typeof verification.paid_at === 'string' ? verification.paid_at : new Date().toISOString()
+    const transactionId = verification.id !== undefined ? String(verification.id) : ''
+
+    await fulfillPaidOrder(order, { paidAt, transactionId })
+
+    const tickets = await Ticket.find({ order: order._id })
+    res.status(200).json({ success: true, status: 'paid', tickets })
+  } catch (error) {
+    next(error)
+  }
+}
 //          We verify the signature, confirm payment success, convert held
 //          tickets into real sold tickets, and generate QR codes.
 // NOTE: This route must receive the RAW request body for signature
@@ -481,13 +541,12 @@ export const handleWebhook: RequestHandler = async (req, res) => {
       return res.status(200).json({ success: true, message: 'Event ignored' })
     }
 
-    const { reference, status, amount } = webhookEvent.data
-
+       const { reference, status, amount, metadata } = webhookEvent.data
     // Route by reference prefix: "safwah_pkg_" = Invitation Event package
     // purchase (handled entirely separately, no Order/Ticket involved).
     // Everything else falls through to the regular ticket-order flow below.
     if (reference.startsWith('safwah_pkg_')) {
-      return handleInvitationPackageWebhook({ reference, status, amount, res })
+      return handleInvitationPackageWebhook({ reference, status, amount, metadata, res })
     }
 
     // Step 2 — find the matching order by reference
@@ -540,15 +599,60 @@ res.status(200).json(result)
 // direct credit to the Event's invitation.totalCapacity.
 //
 // Reference format: safwah_pkg_{eventId}_{randomHex}
+// Shared fulfillment logic for an Invitation Event guest-capacity package
+// purchase. Used by both the Paystack webhook and the instant-verify
+// endpoint (verifyPackagePayment). Idempotent — checking packageHistory
+// for this reference, since package purchases don't create an Order.
+export const fulfillGuestPackage = async (
+  eventId: string,
+  params: { reference: string; guests: number; totalCostKobo: number; purchasedAt: Date }
+): Promise<{ success: boolean; message: string; totalCapacity?: number }> => {
+  const event = await Event.findById(eventId)
+  if (!event) {
+    return { success: false, message: 'Event not found' }
+  }
+
+  const alreadyProcessed = event.invitation.packageHistory.some(
+    (entry) => entry.paystackReference === params.reference
+  )
+  if (alreadyProcessed) {
+    return {
+      success: true,
+      message: 'Package already processed',
+      totalCapacity: event.invitation.totalCapacity,
+    }
+  }
+
+  const pricePerGuest = params.guests > 0 ? Math.round(params.totalCostKobo / params.guests) : 0
+
+  event.invitation.totalCapacity += params.guests
+  event.invitation.packageHistory.push({
+    guests: params.guests,
+    pricePerGuest,
+    totalCostKobo: params.totalCostKobo,
+    paystackReference: params.reference,
+    purchasedAt: params.purchasedAt,
+  })
+  await event.save()
+
+  return {
+    success: true,
+    message: `Invitation capacity credited: +${params.guests} guests`,
+    totalCapacity: event.invitation.totalCapacity,
+  }
+}
+
 const handleInvitationPackageWebhook = async ({
   reference,
   status,
   amount,
+  metadata,
   res,
 }: {
   reference: string
   status: string
   amount: number
+  metadata?: { guests?: number; [key: string]: unknown }
   res: Response
 }): Promise<void> => {
   try {
@@ -556,54 +660,30 @@ const handleInvitationPackageWebhook = async ({
       res.status(200).json({ success: true, message: 'Package payment was not successful' })
       return
     }
-
     // Extract the eventId out of the reference itself (format is fixed,
     // see purchasePackage in invitation.controller.ts)
     const parts = reference.split('_') // ['safwah', 'pkg', '<eventId>', '<randomHex>']
     const eventId = parts[2]
 
-    const event = await Event.findById(eventId)
-
-    if (!event) {
-      console.warn(`Invitation package webhook received for unknown event: ${eventId}`)
-      res.status(200).json({ success: true, message: 'Event not found, ignored' })
+    // The authoritative guest count is the one embedded in the transaction's
+    // metadata at initialization time (see purchasePackage) — NOT derived
+    // from a fixed per-guest rate, since packages are admin-managed and
+    // priced arbitrarily per tier (see GuestPackage model).
+    const guests = typeof metadata?.guests === 'number' ? metadata.guests : 0
+    if (guests <= 0) {
+      console.error(`Invitation package webhook for ${reference} missing valid guests in metadata`)
+      res.status(200).json({ success: false, message: 'Missing guest count in metadata, logged for review' })
       return
     }
 
-    // Idempotency check — has this exact reference already been credited?
-    // We check packageHistory rather than a separate Order document since
-    // package purchases don't create one.
-    const alreadyProcessed = event.invitation.packageHistory.some(
-      (entry) => entry.paystackReference === reference
-    )
-
-    if (alreadyProcessed) {
-      res.status(200).json({ success: true, message: 'Package already processed' })
-      return
-    }
-
-    // Derive guests/pricePerGuest from the amount actually paid, since that's
-    // the authoritative figure from Paystack — guards against any tampering
-    // between initialization and webhook delivery.
-    // amount is in kobo; pricePerGuest is fixed at 5000 kobo (₦50) for all packages.
-    const PRICE_PER_GUEST_KOBO = 5000
-    const guests = Math.round(amount / PRICE_PER_GUEST_KOBO)
-
-    event.invitation.totalCapacity += guests
-    event.invitation.packageHistory.push({
+    const result = await fulfillGuestPackage(eventId, {
+      reference,
       guests,
-      pricePerGuest: PRICE_PER_GUEST_KOBO,
       totalCostKobo: amount,
-      paystackReference: reference,
       purchasedAt: new Date(),
     })
 
-    await event.save()
-
-    res.status(200).json({
-      success: true,
-      message: `Invitation capacity credited: +${guests} guests`,
-    })
+    res.status(200).json(result)
   } catch (error) {
     console.error('Invitation package webhook error:', error)
     res.status(200).json({ success: false, message: 'Internal error logged' })
