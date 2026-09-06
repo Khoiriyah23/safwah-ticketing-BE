@@ -451,8 +451,67 @@ export const fulfillPaidOrder = async (
   return { success: true, message: 'Order processed and tickets generated' }
 }
 
-// @route   POST /api/orders/webhook
-// @desc    Paystack calls this automatically after every transaction event.
+// @route   POST /api/orders/verify/:reference
+// @desc    Called by the frontend immediately after the buyer returns from
+//          Paystack checkout. Verifies the transaction directly with
+//          Paystack's API and fulfills the order right away, instead of
+//          waiting on the webhook — gives the buyer their ticket instantly
+//          rather than depending on webhook delivery timing.
+export const verifyOrderPayment: RequestHandler<{ reference: string }> = async (req, res, next) => {
+  try {
+    const { reference } = req.params
+    const user = req.user!
+
+    const order = await Order.findOne({ paystackReference: reference })
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found' })
+    }
+
+    if (order.buyer.toString() !== user._id.toString()) {
+      return res.status(403).json({ success: false, message: 'You do not have permission to view this order' })
+    }
+
+    // Fast path — the webhook (or an earlier call to this endpoint) already
+    // fulfilled this order. Just return the tickets.
+    if (order.status === 'paid') {
+      const tickets = await Ticket.find({ order: order._id })
+      return res.status(200).json({ success: true, status: 'paid', tickets })
+    }
+
+    if (order.status === 'failed' || order.status === 'cancelled' || order.status === 'refunded') {
+      return res.status(200).json({ success: true, status: order.status, tickets: [] })
+    }
+
+    // Order is still "pending" from our side — ask Paystack directly rather
+    // than waiting for their webhook to arrive.
+    const verification = await paystackService.verifyTransaction(reference)
+
+    if (verification.status !== 'success') {
+      // Not necessarily a failure — bank transfer/USSD can still be
+      // clearing. Leave the order pending and let the frontend retry.
+      return res.status(200).json({ success: true, status: verification.status, tickets: [] })
+    }
+
+    if (verification.amount !== order.totalAmount) {
+      console.error(
+        `Amount mismatch for order ${order._id} on direct verify: expected ${order.totalAmount}, got ${verification.amount}`
+      )
+      order.status = 'failed'
+      await order.save()
+      return res.status(400).json({ success: false, message: 'Amount mismatch, order flagged as failed' })
+    }
+
+    const paidAt = typeof verification.paid_at === 'string' ? verification.paid_at : new Date().toISOString()
+    const transactionId = verification.id !== undefined ? String(verification.id) : ''
+
+    await fulfillPaidOrder(order, { paidAt, transactionId })
+
+    const tickets = await Ticket.find({ order: order._id })
+    res.status(200).json({ success: true, status: 'paid', tickets })
+  } catch (error) {
+    next(error)
+  }
+}
 //          We verify the signature, confirm payment success, convert held
 //          tickets into real sold tickets, and generate QR codes.
 // NOTE: This route must receive the RAW request body for signature
