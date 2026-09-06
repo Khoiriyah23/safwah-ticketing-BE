@@ -3,9 +3,11 @@ import type { RequestHandler } from 'express'
 import Event from '../models/Event'
 import Ticket from '../models/Ticket'
 import * as paystackService from '../services/paystack.service'
+import { env } from '../config/env'
 import * as qrcodeService from '../services/qrcode.service'
 import * as emailService from '../services/email.service'
 import GuestPackage from '../models/GuestPackage'
+import { fulfillGuestPackage } from './order.controller'
 
 // Free extra guests granted per package purchase, on top of the paid guest count.
 const BUFFER_CAPACITY = 10
@@ -94,6 +96,7 @@ export const purchasePackage: RequestHandler<{ eventId: string }, unknown, Purch
         email: user.email,
         amountKobo: pkg.totalCostKobo,
         reference,
+        callbackUrl: `${env.frontendUrl}/organizer/events/${event._id}/package-verify`,
         metadata: {
           type: 'invitation_package',
           eventId: event._id.toString(),
@@ -238,6 +241,72 @@ export const claimInvitation: RequestHandler<{ eventId: string }> = async (req, 
       success: true,
       message: 'Invitation claimed successfully! Check your email for your QR code.',
       ticket,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   POST /api/invitations/:eventId/verify-package/:reference
+// @desc    Called by the frontend immediately after the organizer returns
+//          from Paystack checkout for a guest-capacity package purchase.
+//          Verifies directly with Paystack and credits capacity right away,
+//          instead of waiting on the webhook — same pattern as
+//          verifyOrderPayment in order.controller.ts for ticket orders.
+export const verifyPackagePayment: RequestHandler<{ eventId: string; reference: string }> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const { eventId, reference } = req.params
+    const user = req.user!
+
+    const event = await Event.findById(eventId)
+    if (!event) {
+      return res.status(404).json({ success: false, message: 'Event not found' })
+    }
+
+    if (event.organizer.toString() !== user._id.toString()) {
+      return res.status(403).json({ success: false, message: 'You do not have permission to view this event' })
+    }
+
+    const alreadyCredited = event.invitation.packageHistory.some(
+      (entry) => entry.paystackReference === reference
+    )
+    if (alreadyCredited) {
+      return res.status(200).json({
+        success: true,
+        status: 'paid',
+        totalCapacity: event.invitation.totalCapacity,
+      })
+    }
+
+    const verification = await paystackService.verifyTransaction(reference)
+
+    if (verification.status !== 'success') {
+      return res.status(200).json({ success: true, status: verification.status })
+    }
+
+    const guests = typeof verification.metadata?.guests === 'number' ? verification.metadata.guests : 0
+    if (guests <= 0) {
+      console.error(`verifyPackagePayment for ${reference} missing valid guests in metadata`)
+      return res.status(400).json({ success: false, message: 'Missing guest count in payment metadata' })
+    }
+
+    const result = await fulfillGuestPackage(eventId, {
+      reference,
+      guests,
+      totalCostKobo: verification.amount,
+      purchasedAt:
+        typeof verification.paid_at === 'string' ? new Date(verification.paid_at) : new Date(),
+    })
+
+    res.status(200).json({
+      success: true,
+      status: 'paid',
+      message: result.message,
+      totalCapacity: result.totalCapacity,
     })
   } catch (error) {
     next(error)
