@@ -4,6 +4,7 @@ import Event, { type EventVenue, type IEvent } from '../models/Event'
 import OrganizerProfile from '../models/OrganizerProfile'
 import TicketTier, { ALLOWED_GROUP_SIZES } from '../models/TicketTier'
 import * as emailService from '../services/email.service'
+import { generateUniqueEventSlug } from '../utils/slug'
 interface CreateEventBody {
   title?: string
   description?: string
@@ -110,10 +111,12 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
     }
 
     // Step 5 — create the event, attaching the organizer's subaccount snapshot
+    const slug = await generateUniqueEventSlug(title!)
     const event = await Event.create({
       organizer: user._id,
       organizerProfile: organizerProfile._id,
       title,
+      slug,
       description,
       category,
       coverImage,
@@ -517,7 +520,13 @@ export const getEventById: RequestHandler<{ eventId: string }> = async (req, res
   try {
     const { eventId } = req.params
 
-    const event = await Event.findById(eventId).select('-paystackSubaccountCode')
+    // Support both a raw MongoDB ObjectId (older/legacy links, QR codes,
+    // already-sent emails) and the newer URL-friendly slug — whichever was
+    // used in the link that got clicked.
+    const isObjectId = /^[0-9a-fA-F]{24}$/.test(eventId)
+    const event = await (isObjectId ? Event.findById(eventId) : Event.findOne({ slug: eventId })).select(
+      '-paystackSubaccountCode'
+    )
 
     if (!event) {
       return res.status(404).json({
@@ -742,6 +751,59 @@ export const deleteEvent: RequestHandler<{ eventId: string }> = async (req, res,
     await TicketTier.deleteMany({ event: event._id })
 
     res.status(200).json({ success: true, message: 'Event deleted successfully' })
+  } catch (error) {
+    next(error)
+  }
+}
+
+interface UpdateTierSalesWindowBody {
+  salesStartDate?: string | null
+  salesEndDate?: string | null
+}
+
+// @route   PATCH /api/events/:eventId/tiers/:tierId
+// @desc    Update a ticket tier's sales window (start/end date) only —
+//          deliberately NOT blocked by tickets-already-sold, since
+//          extending or adjusting a sale's timing doesn't change any data
+//          already snapshotted onto a buyer's existing ticket. Kept
+//          separate from updateEvent, which blocks all edits once any
+//          ticket has sold.
+export const updateTicketTierSalesWindow: RequestHandler<
+  { eventId: string; tierId: string },
+  unknown,
+  UpdateTierSalesWindowBody
+> = async (req, res, next) => {
+  try {
+    const { eventId, tierId } = req.params
+    const { salesStartDate, salesEndDate } = req.body
+
+    const event = await Event.findById(eventId)
+    if (!event) {
+      return res.status(404).json({ success: false, message: 'Event not found' })
+    }
+    if (event.organizer.toString() !== req.user!._id.toString()) {
+      return res.status(403).json({ success: false, message: 'You do not have permission to edit this event' })
+    }
+
+    const tier = await TicketTier.findOne({ _id: tierId, event: eventId })
+    if (!tier) {
+      return res.status(404).json({ success: false, message: 'Ticket tier not found' })
+    }
+
+    if (salesStartDate !== undefined) {
+      tier.salesStartDate = salesStartDate ? new Date(salesStartDate) : null
+    }
+    if (salesEndDate !== undefined) {
+      tier.salesEndDate = salesEndDate ? new Date(salesEndDate) : null
+    }
+
+    if (tier.salesStartDate && tier.salesEndDate && tier.salesEndDate <= tier.salesStartDate) {
+      return res.status(400).json({ success: false, message: 'Sales end date must be after the start date' })
+    }
+
+    await tier.save()
+
+    res.status(200).json({ success: true, message: 'Sales window updated', tier })
   } catch (error) {
     next(error)
   }

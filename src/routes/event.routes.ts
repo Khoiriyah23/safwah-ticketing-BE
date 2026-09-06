@@ -3,6 +3,7 @@ import {
   createEvent,
   updateEvent,
   createTicketTier,
+  updateTicketTierSalesWindow,
   publishEvent,
   listEvents,
   getEventById,
@@ -20,6 +21,7 @@ router.get('/:eventId', optionalAuth, getEventById)
 // Organizer-only routes
 router.post('/', protect, restrictTo('organizer', 'admin'), createEvent)
 router.post('/:eventId/tiers', protect, restrictTo('organizer', 'admin'), createTicketTier)
+router.patch('/:eventId/tiers/:tierId', protect, restrictTo('organizer', 'admin'), updateTicketTierSalesWindow)
 router.patch('/:eventId/publish', protect, restrictTo('organizer', 'admin'), publishEvent)
 router.patch('/:eventId/unpublish', protect, restrictTo('organizer', 'admin'), unpublishEvent)
 router.patch('/:eventId', protect, restrictTo('organizer', 'admin'), updateEvent)
