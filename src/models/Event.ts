@@ -50,6 +50,7 @@ export interface IEvent {
   organizer: Types.ObjectId
   organizerProfile: Types.ObjectId
   title: string
+  slug: string
   description: string
   category: EventCategory
   coverImage: string | null
@@ -92,6 +93,17 @@ const eventSchema = new Schema<IEvent, EventModel>(
       type: String,
       required: [true, 'Event title is required'],
       trim: true,
+    },
+    // URL-friendly identifier derived from the title at creation time, e.g.
+    // "al-firdaus-youth-summit-2". Generated once and never changed even if
+    // the title is later edited, so shared links stay stable. Sparse+unique
+    // so older events created before this field existed can have no slug
+    // without violating the unique index.
+    slug: {
+      type: String,
+      unique: true,
+      sparse: true,
+      index: true,
     },
 
     description: {
