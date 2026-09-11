@@ -567,7 +567,7 @@ interface UpdateEventBody {
   description?: string
   category?: string
   coverImage?: string
-  venue?: { name: string; address: string; city: string; state: string; country?: string }
+  venue?: { name: string; address: string; city: string; state: string; country?: string; lat?: number; lng?: number }
   isOnline?: boolean
   onlineLink?: string
   startDate?: string
