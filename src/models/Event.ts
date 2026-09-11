@@ -23,6 +23,8 @@ export interface EventVenue {
   city: string
   state: string
   country: string
+  lat?: number
+  lng?: number
 }
 
 export interface PackageHistoryEntry {
@@ -137,6 +139,11 @@ const eventSchema = new Schema<IEvent, EventModel>(
       city: { type: String, required: true },
       state: { type: String, required: true },
       country: { type: String, default: 'Nigeria' },
+      // Coordinates from the Mapbox address search at creation time, used
+      // to render a map on the event page. Optional since older events
+      // (created before this field existed) won't have them.
+      lat: { type: Number },
+      lng: { type: Number },
     },
 
     // for online events
