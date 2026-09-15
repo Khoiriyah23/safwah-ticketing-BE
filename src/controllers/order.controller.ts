@@ -8,6 +8,7 @@ import * as paystackService from '../services/paystack.service'
 import * as qrcodeService from '../services/qrcode.service'
 import * as emailService from '../services/email.service'
 import * as feeService from '../services/fee.service'
+import EventApplication from '../models/EventApplication'
 import { env } from '../config/env'
 
 // Thrown inside the hold loop when a tier can't be reserved — carries the
@@ -75,13 +76,22 @@ export const checkout: RequestHandler<unknown, unknown, CheckoutBody> = async (r
       })
     }
 
-    if (new Date(event.endDate) < new Date()) {
+        if (new Date(event.endDate) < new Date()){
       return res.status(400).json({
         success: false,
         message: 'This event has already ended',
       })
     }
 
+    if (event.applicationRequired) {
+      const application = await EventApplication.findOne({ event: eventId, applicant: user._id })
+      if (!application || application.status !== 'approved') {
+        return res.status(403).json({
+          success: false,
+          message: 'You must apply and be approved before purchasing a ticket for this event',
+        })
+      }
+    }
     // Step 3 — atomically hold each tier's tickets, one at a time
     // This is the core anti-oversell mechanism: findOneAndUpdate with a
     // condition on availableCount means MongoDB guarantees only one

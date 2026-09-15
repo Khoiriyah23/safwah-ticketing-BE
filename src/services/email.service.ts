@@ -359,6 +359,77 @@ export const sendScannerAddedEmail = async ({
   return data
 }
 
+export const sendApplicationReceivedEmail = async ({
+  applicant,
+  event,
+}: {
+  applicant: { fullName: string; email: string }
+  event: { title: string }
+}) => {
+  const body = `
+    <p style="font-size:15px; color:#444;">Thanks for applying to:</p>
+    <h2 style="font-size:20px; margin:20px 0 6px;">${event.title}</h2>
+    <p style="font-size:14px; color:#666;">The organizer will review your application and let you know once a decision has been made.</p>
+  `
+  const { data, error } = await resend.emails.send({
+    from: env.emailFrom,
+    to: applicant.email,
+    subject: `Application received — ${event.title}`,
+    html: renderOrganizerEmailShell(applicant.fullName, body),
+  })
+  if (error) throw new Error(error.message || 'Failed to send application-received email via Resend')
+  return data
+}
+
+export const sendApplicationApprovedEmail = async ({
+  applicant,
+  event,
+  eventType,
+}: {
+  applicant: { fullName: string; email: string }
+  event: { title: string; identifier: string }
+  eventType: 'paid' | 'invitation'
+}) => {
+  const eventUrl = `${env.frontendUrl}/events/${event.identifier}`
+  const ctaLabel = eventType === 'invitation' ? 'Claim Your Ticket' : 'Get Your Ticket'
+  const body = `
+    <p style="font-size:15px; color:#444;">Good news — you've been approved for:</p>
+    <h2 style="font-size:20px; margin:20px 0 6px;">${event.title}</h2>
+    <p style="font-size:14px; color:#666; margin-bottom:20px;">You can now ${eventType === 'invitation' ? 'claim your free ticket' : 'purchase your ticket'} below.</p>
+    <a href="${eventUrl}" style="display:inline-block; background:#0f1f3d; color:#fff; padding:12px 24px; border-radius:8px; text-decoration:none; font-size:14px;">${ctaLabel}</a>
+  `
+  const { data, error } = await resend.emails.send({
+    from: env.emailFrom,
+    to: applicant.email,
+    subject: `You're approved — ${event.title}`,
+    html: renderOrganizerEmailShell(applicant.fullName, body),
+  })
+  if (error) throw new Error(error.message || 'Failed to send application-approved email via Resend')
+  return data
+}
+
+export const sendApplicationRejectedEmail = async ({
+  applicant,
+  event,
+}: {
+  applicant: { fullName: string; email: string }
+  event: { title: string }
+}) => {
+  const body = `
+    <p style="font-size:15px; color:#444;">Thank you for your interest in:</p>
+    <h2 style="font-size:20px; margin:20px 0 6px;">${event.title}</h2>
+    <p style="font-size:14px; color:#666;">After review, we're unable to offer you a spot for this event at this time.</p>
+  `
+  const { data, error } = await resend.emails.send({
+    from: env.emailFrom,
+    to: applicant.email,
+    subject: `Update on your application — ${event.title}`,
+    html: renderOrganizerEmailShell(applicant.fullName, body),
+  })
+  if (error) throw new Error(error.message || 'Failed to send application-rejected email via Resend')
+  return data
+}
+
 export const sendVerificationEmail = async ({
   user,
   token,
