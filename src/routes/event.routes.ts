@@ -10,6 +10,7 @@ import {
   unpublishEvent,
   deleteEvent,
 } from '../controllers/event.controller'
+import { submitApplication, getMyApplication } from '../controllers/application.controller'
 import { protect, restrictTo, optionalAuth } from '../middleware/auth.middleware'
 
 const router = Router()
@@ -17,6 +18,10 @@ const router = Router()
 // Public routes
 router.get('/', listEvents)
 router.get('/:eventId', optionalAuth, getEventById)
+
+// Application-gated events — any authenticated user (attendee side)
+router.post('/:eventId/apply', protect, submitApplication)
+router.get('/:eventId/my-application', protect, getMyApplication)
 
 // Organizer-only routes
 router.post('/', protect, restrictTo('organizer', 'admin'), createEvent)

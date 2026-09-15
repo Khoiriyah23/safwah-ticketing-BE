@@ -16,6 +16,7 @@ import {
   getScanSummary,
 } from '../controllers/scanner.controller'
 import { protect, restrictTo } from '../middleware/auth.middleware'
+import { listApplications, reviewApplication } from '../controllers/application.controller'
 
 const router = Router()
 
@@ -35,6 +36,10 @@ router.get('/events/:eventId/attendees', protect, restrictTo('organizer', 'admin
 router.post('/events/:eventId/scanners', protect, restrictTo('organizer', 'admin'), inviteScanner)
 router.get('/events/:eventId/scanners', protect, restrictTo('organizer', 'admin'), listScanners)
 router.delete('/events/:eventId/scanners/:scannerId', protect, restrictTo('organizer', 'admin'), revokeScanner)
+
+// Application review — organizer/admin only
+router.get('/events/:eventId/applications', protect, restrictTo('organizer', 'admin'), listApplications)
+router.patch('/events/:eventId/applications/:applicationId', protect, restrictTo('organizer', 'admin'), reviewApplication)
 
 // Scan-summary — NOT restrictTo'd to organizer/admin, since authorized
 // scanners (role: 'scanner') need this too. Access is checked inside the
