@@ -2,6 +2,7 @@ import type { RequestHandler } from 'express'
 import Ticket from '../models/Ticket'
 import Event from '../models/Event'
 import EventScanner from '../models/EventScanner'
+import Attendance from '../models/Attendance'
 
 interface CheckInBody {
   ticketCode?: string
@@ -79,6 +80,62 @@ export const checkIn: RequestHandler<unknown, unknown, CheckInBody> = async (req
         success: false,
         valid: false,
         message: 'This ticket has been ' + ticket.status,
+      })
+    }
+
+    // Step 4b — multi-day events never mark the ticket "used"; each
+    // calendar day is tracked separately via Attendance instead.
+    if (event.checkInMode === 'multi-day') {
+      const today = new Date()
+      const startOfEventDay = new Date(event.startDate)
+      startOfEventDay.setHours(0, 0, 0, 0)
+      const endOfEventDay = new Date(event.endDate)
+      endOfEventDay.setHours(23, 59, 59, 999)
+
+      if (today < startOfEventDay || today > endOfEventDay) {
+        return res.status(400).json({
+          success: false,
+          valid: false,
+          message: 'Check-in is only allowed during the event\'s scheduled dates',
+        })
+      }
+
+      const checkInDay = today.toISOString().slice(0, 10) // "YYYY-MM-DD"
+
+      try {
+        await Attendance.create({
+          ticket: ticket._id,
+          event: event._id,
+          checkInDay,
+          scannedBy: user._id,
+        })
+      } catch (err) {
+        // Duplicate key = already checked in today — the unique index on
+        // (ticket, checkInDay) is what actually enforces this atomically,
+        // the same way ticket holds prevent overselling elsewhere.
+        if ((err as { code?: number }).code === 11000) {
+          return res.status(409).json({
+            success: false,
+            valid: false,
+            alreadyUsed: true,
+            message: 'Already checked in today',
+          })
+        }
+        throw err
+      }
+
+      return res.status(200).json({
+        success: true,
+        valid: true,
+        message: 'Valid ticket — Welcome!',
+        ticket: {
+          ticketCode: ticket.ticketCode,
+          buyer: ticket.buyerSnapshot,
+          tier: ticket.tierSnapshot.name,
+          groupSize: ticket.tierSnapshot.groupSize || 1,
+          event: ticket.eventSnapshot.title,
+          checkedInAt: new Date(),
+        },
       })
     }
 

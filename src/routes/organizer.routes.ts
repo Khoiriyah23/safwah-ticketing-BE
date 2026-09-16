@@ -8,6 +8,7 @@ import {
   getMyEvents,
   getEventAnalytics,
   getEventAttendees,
+  getEventAttendance,
 } from '../controllers/organizer.controller'
 import {
   inviteScanner,
@@ -31,6 +32,7 @@ router.get('/me', protect, getMyProfile)
 router.get('/events', protect, restrictTo('organizer', 'admin'), getMyEvents)
 router.get('/events/:eventId/analytics', protect, restrictTo('organizer', 'admin'), getEventAnalytics)
 router.get('/events/:eventId/attendees', protect, restrictTo('organizer', 'admin'), getEventAttendees)
+router.get('/events/:eventId/attendance', protect, restrictTo('organizer', 'admin'), getEventAttendance)
 
 // Scanner management — organizer/admin only
 router.post('/events/:eventId/scanners', protect, restrictTo('organizer', 'admin'), inviteScanner)

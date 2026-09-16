@@ -17,6 +17,7 @@ interface CreateEventBody {
   endDate?: string
   tags?: string[]
   eventType?: string
+  checkInMode?: string
   applicationRequired?: boolean
   applicationForm?: { questions: ApplicationQuestion[] }
 }
@@ -38,6 +39,7 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
       endDate,
       tags,
       eventType,
+      checkInMode,
       applicationRequired,
       applicationForm,
     } = req.body
@@ -71,6 +73,7 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
 
     // Step 2b — validate eventType if provided (defaults to 'paid' on the schema)
     const safeEventType = eventType === 'invitation' ? 'invitation' : 'paid'
+    const safeCheckInMode = checkInMode === 'multi-day' ? 'multi-day' : 'single'
 
     // Step 3 — date sanity check
     const start = new Date(startDate)
@@ -131,6 +134,7 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
       endDate: end,
       tags,
       eventType: safeEventType,
+      checkInMode: safeCheckInMode,
       applicationRequired: !!applicationRequired,
       applicationForm: applicationRequired ? applicationForm : undefined,
       paystackSubaccountCode: organizerProfile.paystack.subaccountCode,
@@ -579,6 +583,7 @@ interface UpdateEventBody {
   startDate?: string
   endDate?: string
   tags?: string[]
+  checkInMode?: string
   applicationRequired?: boolean
   applicationForm?: { questions: ApplicationQuestion[] }
 }
@@ -629,6 +634,7 @@ export const updateEvent: RequestHandler<{ eventId: string }, unknown, UpdateEve
       startDate,
       endDate,
       tags,
+      checkInMode,
       applicationRequired,
       applicationForm,
     } = req.body
@@ -696,6 +702,9 @@ const nextVenue = venue
     event.startDate = nextStartDate
     event.endDate = nextEndDate
     if (tags) event.tags = tags
+    if (checkInMode === 'multi-day' || checkInMode === 'single') {
+      event.checkInMode = checkInMode
+    }
     if (applicationRequired !== undefined) {
       event.applicationRequired = applicationRequired
       if (applicationRequired && applicationForm) {
