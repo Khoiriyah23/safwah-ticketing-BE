@@ -4,6 +4,7 @@ import OrganizerProfile from '../models/OrganizerProfile'
 import User from '../models/User'
 import Event, { type IEvent } from '../models/Event'
 import Ticket, { type ITicket } from '../models/Ticket'
+import Attendance from '../models/Attendance'
 import * as paystackService from '../services/paystack.service'
 
 // Axios errors from Paystack carry the HTTP status of their response —
@@ -455,7 +456,7 @@ export const getEventAttendees: RequestHandler<{ eventId: string }, unknown, unk
         Ticket.countDocuments(filter),
       ])
 
-      res.status(200).json({
+            res.status(200).json({
         success: true,
         count: tickets.length,
         total,
@@ -467,3 +468,49 @@ export const getEventAttendees: RequestHandler<{ eventId: string }, unknown, unk
       next(error)
     }
   }
+
+// @route   GET /api/organizers/events/:eventId/attendance
+// @desc    Multi-day check-in event only — daily attendance counts plus a
+//          full per-record list (ticket/attendee/day), for the organizer's
+//          dashboard to show who showed up which day of a multi-day event.
+export const getEventAttendance: RequestHandler<{ eventId: string }> = async (req, res, next) => {
+  try {
+    const { eventId } = req.params
+    const event = await Event.findById(eventId)
+
+    if (!event) {
+      return res.status(404).json({ success: false, message: 'Event not found' })
+    }
+
+    if (event.organizer.toString() !== req.user!._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to view this event',
+      })
+    }
+
+    if (event.checkInMode !== 'multi-day') {
+      return res.status(400).json({
+        success: false,
+        message: 'This event does not use multi-day check-in',
+      })
+    }
+
+    const records = await Attendance.find({ event: eventId })
+      .populate('ticket', 'ticketCode buyerSnapshot tierSnapshot')
+      .sort({ checkInDay: 1, checkedInAt: 1 })
+
+    const dailyCounts = records.reduce<Record<string, number>>((acc, r) => {
+      acc[r.checkInDay] = (acc[r.checkInDay] ?? 0) + 1
+      return acc
+    }, {})
+
+    res.status(200).json({
+      success: true,
+      dailyCounts,
+      records,
+    })
+  } catch (error) {
+    next(error)
+  }
+}

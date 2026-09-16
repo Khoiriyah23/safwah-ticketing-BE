@@ -12,6 +12,13 @@ export type EventCategory =
 
 export type EventStatus = 'draft' | 'published' | 'cancelled' | 'completed'
 
+// SINGLE = one scan admits and permanently uses the ticket (default, matches
+// all existing behavior). MULTI_DAY = for events spanning several days
+// (bootcamps, multi-day conferences) — the ticket is never marked "used";
+// instead each calendar day's attendance is logged separately via the
+// Attendance model, so the same ticket can be scanned again on a later day.
+export type CheckInMode = 'single' | 'multi-day'
+
 // PAID = attendees buy tickets individually (ticket price + platform fee + paystack fee)
 // INVITATION = free for attendees; organizer pre-pays for guest capacity instead
 // (weddings, walimah, graduations, family events, reunions)
@@ -74,6 +81,7 @@ export interface IEvent {
   status: EventStatus
   eventType: EventType
   invitation: EventInvitation
+  checkInMode: CheckInMode
   // When true, attendees must submit an application (answering
   // applicationForm.questions) and be approved by the organizer before
   // they're allowed to claim/buy a ticket. Default false — purely
@@ -232,6 +240,12 @@ const eventSchema = new Schema<IEvent, EventModel>(
           purchasedAt: { type: Date, default:Date.now },
         },
       ],
+    },
+
+    checkInMode: {
+      type: String,
+      enum: ['single', 'multi-day'],
+      default: 'single',
     },
 
     applicationRequired: {

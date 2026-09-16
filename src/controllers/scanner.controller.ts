@@ -4,6 +4,7 @@ import Event from '../models/Event'
 import EventScanner from '../models/EventScanner'
 import Ticket from '../models/Ticket'
 import User from '../models/User'
+import Attendance from '../models/Attendance'
 import * as emailService from '../services/email.service'
 
 // Shared check: can this user scan/view check-in data for this event?
@@ -212,12 +213,24 @@ export const getScanSummary: RequestHandler<{ eventId: string }> = async (req, r
     }
 
     const tickets = await Ticket.find({ event: eventId })
+
+    // Multi-day events never set isCheckedIn — attendance is logged per
+    // calendar day instead, so the scanner's live counter should show
+    // TODAY's check-ins rather than an always-zero lifetime count.
+    const checkedInCount =
+      event.checkInMode === 'multi-day'
+        ? await Attendance.countDocuments({
+            event: eventId,
+            checkInDay: new Date().toISOString().slice(0, 10),
+          })
+        : tickets.filter((t) => t.isCheckedIn).length
+
     res.status(200).json({
       success: true,
-      event: { title: event.title },
+      event: { title: event.title, checkInMode: event.checkInMode },
       summary: {
         totalIssued: tickets.length,
-        checkedInCount: tickets.filter((t) => t.isCheckedIn).length,
+        checkedInCount,
       },
     })
   } catch (error) {
