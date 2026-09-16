@@ -13,11 +13,17 @@ import { fulfillGuestPackage } from './order.controller'
 // Free extra guests granted per package purchase, on top of the paid guest count.
 const BUFFER_CAPACITY = 10
 
-// @route   GET /api/invitations/packages
-// @desc    Public — list the fixed guest packages available for purchase
-export const listPackages: RequestHandler = async (_req, res, next) => {
+// @route   GET /api/invitations/packages?type=standard|application
+// @desc    Public — list the fixed guest packagesavailable for purchase.
+//          type defaults to 'standard' if omitted or invalid.
+export const listPackages: RequestHandler<unknown, unknown, unknown, { type?: string }> = async (
+  req,
+  res,
+  next
+) => {
   try {
-    const docs = await GuestPackage.find({ isActive: true }).sort({ guests: 1 })
+    const safeType = req.query.type === 'application' ? 'application' : 'standard'
+    const docs = await GuestPackage.find({ isActive: true, type: safeType }).sort({ guests: 1 })
     const packages = docs.map((pkg) => ({
       guests: pkg.guests,
       pricePerGuest: Math.round(pkg.priceKobo / pkg.guests),
@@ -72,10 +78,14 @@ export const purchasePackage: RequestHandler<{ eventId: string }, unknown, Purch
       }
 
       // Step 2 — validate the requested package against the admin-managed list
-      const pkgDoc = typeof guests === 'number' ? await GuestPackage.findOne({ guests, isActive: true }) : null
+           const packageType = event.applicationRequired ? 'application' : 'standard'
+      const pkgDoc =
+        typeof guests === 'number'
+          ? await GuestPackage.findOne({ guests, isActive: true, type: packageType })
+          : null
 
       if (!pkgDoc) {
-        const available = await GuestPackage.find({ isActive: true }).sort({ guests: 1 })
+        const available = await GuestPackage.find({ isActive: true, type: packageType }).sort({ guests: 1 })
         return res.status(400).json({
           success: false,
           message: `Invalid package. Choose from: ${available.map((p) => p.guests).join(', ')} guests`,

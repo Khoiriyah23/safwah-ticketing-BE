@@ -633,6 +633,7 @@ export const getGuestPackages: RequestHandler = async (_req, res, next) => {
 interface CreateGuestPackageBody {
   guests?: number
   priceKobo?: number
+  type?: 'standard' | 'application'
 }
 
 // @route   POST /api/admin/guest-packages
@@ -643,7 +644,8 @@ export const createGuestPackage: RequestHandler<unknown, unknown, CreateGuestPac
   next
 ) => {
   try {
-    const { guests, priceKobo } = req.body
+       const { guests, priceKobo, type } = req.body
+    const safeType = type === 'application' ? 'application' : 'standard'
 
     if (typeof guests !== 'number' || guests < 1) {
       return res.status(400).json({ success: false, message: 'guests must be a positive number' })
@@ -653,12 +655,15 @@ export const createGuestPackage: RequestHandler<unknown, unknown, CreateGuestPac
       return res.status(400).json({ success: false, message: 'priceKobo must be a non-negative number' })
     }
 
-    const existing = await GuestPackage.findOne({ guests })
+    const existing = await GuestPackage.findOne({ guests, type: safeType })
     if (existing) {
-      return res.status(400).json({ success: false, message: `A package for ${guests} guests already exists` })
+      return res.status(400).json({
+        success: false,
+        message: `A ${safeType} package for ${guests} guests already exists`,
+      })
     }
 
-    const pkg = await GuestPackage.create({ guests, priceKobo })
+    const pkg = await GuestPackage.create({ guests, priceKobo, type: safeType })
 
     res.status(201).json({ success: true, message: 'Package created', package: pkg })
   } catch (error) {
@@ -670,6 +675,7 @@ interface UpdateGuestPackageBody {
   guests?: number
   priceKobo?: number
   isActive?: boolean
+  type?: 'standard' | 'application'
 }
 
 // @route   PATCH /api/admin/guest-packages/:id
@@ -680,7 +686,7 @@ export const updateGuestPackage: RequestHandler<{ id: string }, unknown, UpdateG
   next
 ) => {
   try {
-    const { guests, priceKobo, isActive } = req.body
+    const { guests, priceKobo, isActive, type } = req.body
     const update: UpdateGuestPackageBody = {}
 
     if (guests !== undefined) {
@@ -688,6 +694,33 @@ export const updateGuestPackage: RequestHandler<{ id: string }, unknown, UpdateG
         return res.status(400).json({ success: false, message: 'guests must be a positive number' })
       }
       update.guests = guests
+    }
+
+    if (type !== undefined) {
+      if (type !== 'standard' && type !== 'application') {
+        return res.status(400).json({ success: false, message: 'type must be "standard" or "application"' })
+      }
+      update.type = type
+    }
+
+    if (guests !== undefined || type !== undefined) {
+      const current = await GuestPackage.findById(req.params.id)
+      if (!current) {
+        return res.status(404).json({ success: false, message: 'Package not found' })
+      }
+      const nextGuests = guests ?? current.guests
+      const nextType = type ?? current.type
+      const conflict = await GuestPackage.findOne({
+        _id: { $ne: req.params.id },
+        guests: nextGuests,
+        type: nextType,
+      })
+      if (conflict) {
+        return res.status(400).json({
+          success: false,
+          message: `A ${nextType} package for ${nextGuests} guests already exists`,
+        })
+      }
     }
 
     if (priceKobo !== undefined) {
