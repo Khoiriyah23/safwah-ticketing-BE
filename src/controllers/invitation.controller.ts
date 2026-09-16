@@ -7,6 +7,7 @@ import { env } from '../config/env'
 import * as qrcodeService from '../services/qrcode.service'
 import * as emailService from '../services/email.service'
 import GuestPackage from '../models/GuestPackage'
+import EventApplication from '../models/EventApplication'
 import { fulfillGuestPackage } from './order.controller'
 
 // Free extra guests granted per package purchase, on top of the paid guest count.
@@ -146,11 +147,21 @@ export const claimInvitation: RequestHandler<{ eventId: string }> = async (req, 
       })
     }
 
-    if (event.eventType !== 'invitation') {
+        if (event.eventType !== 'invitation'){
       return res.status(400).json({
         success: false,
-        message: 'This event does not use invitation RSVPs',
+        message: 'This event does not useinvitation RSVPs',
       })
+    }
+
+    if (event.applicationRequired) {
+      const application = await EventApplication.findOne({ event: eventId, applicant: user._id })
+      if (!application || application.status !== 'approved') {
+        return res.status(403).json({
+          success: false,
+          message: 'You must apply and be approved before claiming a ticket for this event',
+        })
+      }
     }
 
     if (new Date(event.endDate) < new Date()) {

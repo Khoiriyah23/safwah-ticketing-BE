@@ -1,6 +1,6 @@
 import type { RequestHandler } from 'express'
 import type { FilterQuery } from 'mongoose'
-import Event, { type EventVenue, type IEvent } from '../models/Event'
+import Event, { type EventVenue, type IEvent, type ApplicationQuestion } from '../models/Event'
 import OrganizerProfile from '../models/OrganizerProfile'
 import TicketTier, { ALLOWED_GROUP_SIZES } from '../models/TicketTier'
 import * as emailService from '../services/email.service'
@@ -17,6 +17,8 @@ interface CreateEventBody {
   endDate?: string
   tags?: string[]
   eventType?: string
+  applicationRequired?: boolean
+  applicationForm?: { questions: ApplicationQuestion[] }
 }
 
 // @route   POST /api/events
@@ -36,6 +38,8 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
       endDate,
       tags,
       eventType,
+      applicationRequired,
+      applicationForm,
     } = req.body
 
     const user = req.user!
@@ -127,6 +131,8 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
       endDate: end,
       tags,
       eventType: safeEventType,
+      applicationRequired: !!applicationRequired,
+      applicationForm: applicationRequired ? applicationForm : undefined,
       paystackSubaccountCode: organizerProfile.paystack.subaccountCode,
       status: 'draft', // organizer publishes separately, once ready
     })
@@ -567,12 +573,14 @@ interface UpdateEventBody {
   description?: string
   category?: string
   coverImage?: string
-  venue?: { name: string; address: string; city: string; state: string; country?: string; lat?: number; lng?: number }
+  venue?: { name: string; address: string; city: string; state: string; country?: string; lat?:number; lng?: number }
   isOnline?: boolean
   onlineLink?: string
   startDate?: string
   endDate?: string
   tags?: string[]
+  applicationRequired?: boolean
+  applicationForm?: { questions: ApplicationQuestion[] }
 }
 
 // @route   PATCH /api/events/:eventId
@@ -610,7 +618,7 @@ export const updateEvent: RequestHandler<{ eventId: string }, unknown, UpdateEve
       })
     }
 
-    const {
+        const {
       title,
       description,
       category,
@@ -621,7 +629,11 @@ export const updateEvent: RequestHandler<{ eventId: string }, unknown, UpdateEve
       startDate,
       endDate,
       tags,
+      applicationRequired,
+      applicationForm,
     } = req.body
+
+    // Step 1 — basic required field checks (sameas createEvent)
 
     // Step 1 — basic required field checks (same as createEvent)
     const nextTitle = title ?? event.title
@@ -684,6 +696,12 @@ const nextVenue = venue
     event.startDate = nextStartDate
     event.endDate = nextEndDate
     if (tags) event.tags = tags
+    if (applicationRequired !== undefined) {
+      event.applicationRequired = applicationRequired
+      if (applicationRequired && applicationForm) {
+        event.applicationForm = applicationForm
+      }
+    }
 
     await event.save()
 

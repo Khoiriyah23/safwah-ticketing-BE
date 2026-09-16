@@ -17,6 +17,16 @@ export type EventStatus = 'draft' | 'published' | 'cancelled' | 'completed'
 // (weddings, walimah, graduations, family events, reunions)
 export type EventType = 'paid' | 'invitation'
 
+export type ApplicationQuestionType = 'text' | 'textarea' | 'select' | 'multiselect' | 'number'
+
+export interface ApplicationQuestion {
+  id: string
+  label: string
+  type: ApplicationQuestionType
+  required: boolean
+  options?: string[] // only used for 'select' / 'multiselect'
+}
+
 export interface EventVenue {
   name: string
   address: string
@@ -64,6 +74,12 @@ export interface IEvent {
   status: EventStatus
   eventType: EventType
   invitation: EventInvitation
+  // When true, attendees must submit an application (answering
+  // applicationForm.questions) and be approved by the organizer before
+  // they're allowed to claim/buy a ticket. Default false — purely
+  // additive, no existing event's behavior changes.
+  applicationRequired: boolean
+  applicationForm: { questions: ApplicationQuestion[] }
   paystackSubaccountCode: string
   platformFeePerTicket: number
   stats: EventStats
@@ -207,16 +223,39 @@ const eventSchema = new Schema<IEvent, EventModel>(
       // Lightweight audit trail of every package purchase for this event.
       // Not used for capacity logic itself (totalCapacity is the source of
       // truth) — purely for record-keeping / future dashboard / disputes.
-      packageHistory: [
+            packageHistory: [
         {
           guests: Number,
           pricePerGuest: Number,
           totalCostKobo: Number,
           paystackReference: String,
-          purchasedAt: { type: Date, default: Date.now },
+          purchasedAt: { type: Date, default:Date.now },
         },
       ],
     },
+
+    applicationRequired: {
+      type: Boolean,
+      default: false,
+    },
+
+    applicationForm: {
+      questions: [
+        {
+          id: { type: String, required: true },
+          label: { type: String, required: true },
+          type: {
+            type: String,
+            enum: ['text', 'textarea', 'select', 'multiselect', 'number'],
+            required: true,
+          },
+          required: { type: Boolean, default: true },
+          options: [String],
+        },
+      ],
+    },
+
+    // Paystack subaccount code copied from organizer at time of event creation
 
     // Paystack subaccount code copied from organizer at time of event creation
     // Stored here so even if organizer updates bank details later,
