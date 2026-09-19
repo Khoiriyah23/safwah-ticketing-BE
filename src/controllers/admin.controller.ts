@@ -21,11 +21,23 @@ export const getStats: RequestHandler = async (_req, res, next) => {
         Order.countDocuments({ status: 'paid' }),
       ])
 
-    const revenueResult = await Order.aggregate<{ _id: null; total: number }>([
-      { $match: { status: 'paid' } },
-      { $group: { _id: null, total: { $sum: '$platformFee' } } },
+    const [ticketRevenueResult, packageRevenueResult] = await Promise.all([
+      Order.aggregate<{ _id: null; total: number }>([
+        { $match: { status: 'paid' } },
+        { $group: { _id: null, total: { $sum: '$platformFee' } } },
+      ]),
+      // Guest-package purchases for invitation events are 100% platform
+      // revenue (organizers pay Safwah directly for capacity) but live
+      // inside Event.invitation.packageHistory, not the Order collection —
+      // so they were previously invisible in every revenue figure.
+      Event.aggregate<{ _id: null; total: number }>([
+        { $unwind: '$invitation.packageHistory' },
+        { $group: { _id: null, total: { $sum: '$invitation.packageHistory.totalCostKobo' } } },
+      ]),
     ])
-    const totalPlatformRevenue = revenueResult[0]?.total ?? 0
+    const ticketPlatformRevenue = ticketRevenueResult[0]?.total ?? 0
+    const packagePlatformRevenue = packageRevenueResult[0]?.total ?? 0
+    const totalPlatformRevenue = ticketPlatformRevenue + packagePlatformRevenue
 
     res.status(200).json({
       success: true,
@@ -307,33 +319,49 @@ interface TransactionQuery {
 // @route   GET /api/admin/transactions
 // @desc    Full financial ledger — every order with organizer/buyer detail,
 //          filterable by event, organizer, status, and date range.
+// Normalized shape both ticket Orders and invitation-event package
+// purchases get mapped into, so the admin Transactions table can render
+// a single merged, sortable list without knowing which source a row
+// came from. Field names deliberately match Order's own shape so the
+// existing frontend needed minimal changes.
+interface TransactionRow {
+  _id: string
+  type: 'ticket' | 'package'
+  event: { title: string; organizer?: { fullName?: string; email?: string } } | null
+  buyer: { fullName?: string; email?: string } | null
+  subtotal: number
+  platformFee: number
+  paystackFee: number
+  totalAmount: number
+  status: string
+  createdAt: Date
+}
+
 export const getTransactions: RequestHandler<unknown, unknown, unknown, TransactionQuery> = async (
   req,
   res,
   next
 ) => {
   try {
-    const { page, limit, status, eventId, organizerId, dateFrom, dateTo } = req.query
+    const { page, limit, status, eventId,organizerId, dateFrom, dateTo } = req.query
 
-    const filter: FilterQuery<IOrder> = {}
-    if (status) filter.status = status
-    if (eventId) filter.event = eventId
+    const orderFilter: FilterQuery<IOrder> = {}
+    if (status) orderFilter.status = status
+    if (eventId) orderFilter.event = eventId
     if (dateFrom || dateTo) {
-      filter.createdAt = {}
-      if (dateFrom) filter.createdAt.$gte = new Date(dateFrom)
-      if (dateTo) filter.createdAt.$lte = new Date(dateTo)
+      orderFilter.createdAt = {}
+      if (dateFrom) orderFilter.createdAt.$gte = new Date(dateFrom)
+      if (dateTo) orderFilter.createdAt.$lte = new Date(dateTo)
     }
 
+    let organizerEventIds: string[] | undefined
     if (organizerId) {
       const organizerEvents = await Event.find({ organizer: organizerId }).select('_id')
-      filter.event = { $in: organizerEvents.map((e) => e._id) }
+      organizerEventIds = organizerEvents.map((e) => e._id.toString())
+      orderFilter.event = { $in: organizerEventIds }
     }
 
-    const pageNum = Number(page) || 1
-    const limitNum = Number(limit) || 20
-
-    const total = await Order.countDocuments(filter)
-    const orders = await Order.find(filter)
+    const orders = await Order.find(orderFilter)
       .populate({
         path: 'event',
         select: 'title organizer',
@@ -341,15 +369,73 @@ export const getTransactions: RequestHandler<unknown, unknown, unknown, Transact
       })
       .populate('buyer', 'fullName email')
       .sort({ createdAt: -1 })
-      .skip((pageNum - 1) * limitNum)
-      .limit(limitNum)
+
+    const ticketRows: TransactionRow[] = orders.map((o) => ({
+      _id: o._id.toString(),
+      type: 'ticket',
+      event: o.event as unknown as TransactionRow['event'],
+      buyer: o.buyer as unknown as TransactionRow['buyer'],
+      subtotal: o.subtotal,
+      platformFee: o.platformFee,
+      paystackFee: o.paystackFee,
+      totalAmount: o.totalAmount,
+      status: o.status,
+      createdAt: o.createdAt,
+    }))
+
+    // Package purchases only ever exist in a 'paid' state (packageHistory
+    // is only ever appended to after a successful payment) — so if the
+    // caller filtered by any OTHER status, there are none to include.
+    let packageRows: TransactionRow[] = []
+    if (!status || status === 'paid') {
+      const eventFilter: FilterQuery<IEvent> = { 'invitation.packageHistory.0': { $exists: true } }
+      if (eventId) eventFilter._id = eventId
+      if (organizerEventIds) eventFilter._id = { $in: organizerEventIds }
+
+      const eventsWithPackages = await Event.find(eventFilter)
+        .select('title organizer invitation.packageHistory')
+        .populate('organizer', 'fullName email')
+
+      for (const ev of eventsWithPackages) {
+        for (const pkg of ev.invitation.packageHistory) {
+          const purchasedAt = new Date(pkg.purchasedAt)
+          if (dateFrom && purchasedAt < new Date(dateFrom)) continue
+          if (dateTo && purchasedAt > new Date(dateTo)) continue
+
+          const organizer = ev.organizer as unknown as { fullName?: string; email?: string }
+          packageRows.push({
+            _id: `${ev._id.toString()}_${pkg.paystackReference ?? purchasedAt.getTime()}`,
+            type: 'package',
+            event: { title: ev.title, organizer },
+            // The organizer IS the buyer for a package purchase — there's
+            // no separate attendee involved in this transaction.
+            buyer: organizer,
+            subtotal: 0, // no payout to the organizer for this transaction
+            platformFee: pkg.totalCostKobo, // 100% platform revenue
+            paystackFee: 0, // package purchases don't gross up a separate Paystack fee
+            totalAmount: pkg.totalCostKobo,
+            status: 'paid',
+            createdAt: purchasedAt,
+          })
+        }
+      }
+    }
+
+    const merged = [...ticketRows, ...packageRows].sort(
+      (a, b) => b.createdAt.getTime() - a.createdAt.getTime()
+    )
+
+    const pageNum = Number(page) || 1
+    const limitNum = Number(limit) || 20
+    const total = merged.length
+    const paged = merged.slice((pageNum - 1) * limitNum, pageNum * limitNum)
 
     res.status(200).json({
       success: true,
       total,
       page: pageNum,
       totalPages: Math.ceil(total / limitNum),
-      orders,
+      orders: paged,
     })
   } catch (error) {
     next(error)
