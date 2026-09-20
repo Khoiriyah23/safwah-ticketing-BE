@@ -77,12 +77,6 @@ const sendTransactionalEmail = async (params: {
   }
 }
 
-interface EmailAttachment {
-  filename: string
-  content: Buffer
-  contentId: string
-}
-
 export interface SendTicketEmailParams {
   order: OrderDocument | null // paid tickets only — null for invitation tickets
   tickets: TicketDocument[] // already have qrCodeUrl as a base64 data URL
@@ -113,33 +107,22 @@ export const sendTicketEmail = async ({ order, tickets }: SendTicketEmailParams)
     minute: '2-digit',
   })
 
-  // Build one HTML block per ticket, each referencing its own embedded QR image
-  const attachments: EmailAttachment[] = []
+  // Each ticket's QR code is embedded directly as a base64 data URI rather
+  // than a provider-specific inline attachment (Resend's cid mechanism) —
+  // this renders identically regardless of which provider actually sends
+  // the email (Resend or the Plunk fallback), instead of only working on
+  // whichever provider's attachment format it was built for.
   const ticketBlocksHtml = tickets
-    .map((ticket, index) => {
-      const cid = `qrcode${index}@safwah`
-
+    .map((ticket) => {
       if (!ticket.qrCodeUrl) {
         throw new Error(`Ticket ${ticket.ticketCode} has no QR code generated yet`)
       }
-
-      // Strip the "data:image/png;base64," prefix, then convert to a Buffer —
-      // Resend's `content` field expects raw bytes (Buffer), not a base64
-      // string with a separate encoding flag like Nodemailer used.
-      const base64Data = ticket.qrCodeUrl.replace(/^data:image\/png;base64,/, '')
-      const buffer = Buffer.from(base64Data, 'base64')
-
-      attachments.push({
-        filename: `ticket-${ticket.ticketCode}.png`,
-        content: buffer,
-        contentId: cid, // Resend's field is "contentId", not "cid"
-      })
 
       return `
         <div style="border:1px solid #e2e2e2; border-radius:10px; padding:20px; margin-bottom:16px; text-align:center; font-family:Arial,sans-serif;">
           <p style="margin:0 0 4px; font-size:14px; color:#666;">Ticket Type</p>
           <p style="margin:0 0 16px; font-size:18px; font-weight:bold; color:#1a1a1a;">${ticket.tierSnapshot.name}</p>
-          <img src="cid:${cid}" alt="Ticket QR Code" style="width:220px; height:220px;" />
+          <img src="${ticket.qrCodeUrl}" alt="Ticket QR Code" style="width:220px; height:220px;" />
           <p style="margin:16px 0 0; font-size:12px; color:#999; word-break:break-all;">${ticket.ticketCode}</p>
         </div>
       `
@@ -183,25 +166,13 @@ export const sendTicketEmail = async ({ order, tickets }: SendTicketEmailParams)
     </div>
   `
 
-  const { data, error } = await resend.emails.send({
-    from: env.emailFrom, // e.g. "Safwah Ticketing <noreply@safwahtickets.com>"
+  return sendTransactionalEmail({
     to: buyer.email,
     subject: isFree
       ? `Your invitation to ${event.title}`
       : `Your ticket${tickets.length > 1 ? 's' : ''} for ${event.title}`,
     html,
-    attachments, // cid references above resolve to these inline attachments
   })
-
-  if (error) {
-    // Resend returns errors in the response rather than throwing, so we
-    // convert it into a real thrown error here — this keeps the calling
-    // code's try/catch (in the webhook / claimInvitation handlers)
-    // working exactly the same way it did with Nodemailer.
-    throw new Error(error.message || 'Failed to send email via Resend')
-  }
-
-  return data
 }
 
 // ---------------------------------------------------------------------
