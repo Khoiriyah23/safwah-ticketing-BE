@@ -26,3 +26,18 @@ export const uploadImage = (
     uploadStream.end(buffer)
   })
 }
+/**
+ * Hosts a ticket's QR code (base64 data URL) on Cloudinary and returns an
+ * https URL. Gmail blocks base64 images in emails, so emails must use this.
+ * public_id = ticketCode with overwrite, so re-sending never creates duplicates.
+ */
+export const uploadTicketQr = async (ticketCode: string, dataUrl: string): Promise<string> => {
+  if (!dataUrl.startsWith('data:image/')) return dataUrl
+  const result = await cloudinary.uploader.upload(dataUrl, {
+    folder: 'safwah/ticket-qr',
+    public_id: ticketCode,
+    overwrite: true,
+    resource_type: 'image',
+  })
+  return result.secure_url
+}

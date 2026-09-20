@@ -1,5 +1,6 @@
 import { Resend } from 'resend'
 import { env } from '../config/env'
+import { uploadTicketQr } from './upload.service'
 import type { OrderDocument } from '../models/Order'
 import type { TicketDocument } from '../models/Ticket'
 
@@ -113,8 +114,23 @@ export const sendTicketEmail = async ({ order, tickets }: SendTicketEmailParams)
   // this renders identically regardless of which provider actually sends
   // the email (Resend or the Plunk fallback), instead of only working on
   // whichever provider's attachment format it was built for.
+  // Gmail blocks base64 images, so host each QR on Cloudinary and use the
+  // https link. If an upload fails we fall back to the inline image so the
+  // email still sends.
+  const qrUrls = await Promise.all(
+    tickets.map(async (ticket) => {
+      if (!ticket.qrCodeUrl) return ticket.qrCodeUrl
+      try {
+        return await uploadTicketQr(ticket.ticketCode, ticket.qrCodeUrl)
+      } catch (err) {
+        console.error(`QR upload failed for ticket ${ticket.ticketCode}, using inline image`, err)
+        return ticket.qrCodeUrl
+      }
+    })
+  )
+
   const ticketBlocksHtml = tickets
-    .map((ticket) => {
+    .map((ticket, i) => {
       if (!ticket.qrCodeUrl) {
         throw new Error(`Ticket ${ticket.ticketCode} has no QR code generated yet`)
       }
@@ -123,7 +139,7 @@ export const sendTicketEmail = async ({ order, tickets }: SendTicketEmailParams)
         <div style="border:1px solid #e2e2e2; border-radius:10px; padding:20px; margin-bottom:16px; text-align:center; font-family:Arial,sans-serif;">
           <p style="margin:0 0 4px; font-size:14px; color:#666;">Ticket Type</p>
           <p style="margin:0 0 16px; font-size:18px; font-weight:bold; color:#1a1a1a;">${ticket.tierSnapshot.name}</p>
-          <img src="${ticket.qrCodeUrl}" alt="Ticket QR Code" style="width:220px; height:220px;" />
+          <img src="${qrUrls[i]}" alt="Ticket QR Code" style="width:220px; height:220px;" />
           <p style="margin:16px 0 0; font-size:12px; color:#999; word-break:break-all;">${ticket.ticketCode}</p>
         </div>
       `
