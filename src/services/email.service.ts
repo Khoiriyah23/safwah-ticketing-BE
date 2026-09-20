@@ -13,10 +13,68 @@ const formatNaira = (kobo: number): string => {
   return `₦${naira.toLocaleString('en-NG')}`
 }
 
-interface EmailAttachment {
-  filename: string
-  content: Buffer
-  contentId: string
+// EMAIL_FROM is stored as "Name <email>" for Resend, but Plunk's API wants
+// the display name and address as two separate fields.
+const parseFromAddress = (from: string): { name?: string; email: string } => {
+  const match = from.match(/^(.*)<(.+)>$/)
+  if (!match) return { email: from.trim() }
+  return { name: match[1].trim().replace(/^"|"$/g, ''), email: match[2].trim() }
+}
+
+const sendViaPlunk = async (params: { to: string; subject: string; html: string }): Promise<void> => {
+  if (!env.plunkApiKey) {
+    throw new Error('PLUNK_API_KEY is not set — cannot fall back')
+  }
+  const { name, email } = parseFromAddress(env.emailFrom)
+  const res = await fetch('https://api.useplunk.com/v1/send', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${env.plunkApiKey}`,
+    },
+    body: JSON.stringify({
+      to: params.to,
+      subject: params.subject,
+      body: params.html,
+      from: email,
+      name,
+    }),
+  })
+  if (!res.ok) {
+    const text = await res.text().catch(() => '')
+    throw new Error(`Plunk send failed (${res.status}): ${text}`)
+  }
+}
+
+// Shared send path for every email EXCEPT sendTicketEmail (which uses
+// Resend-specific inline cid attachments for the QR code image — falling
+// that one back to Plunk needs its own attachment-format handling, not
+// yet built). Tries Resend first; on ANY failure (quota, outage, etc.)
+// falls back to Plunk once before giving up.
+const sendTransactionalEmail = async (params: {
+  to: string
+  subject: string
+  html: string
+}): Promise<unknown> => {
+  try {
+    const { data, error } = await resend.emails.send({
+      from: env.emailFrom,
+      to: params.to,
+      subject: params.subject,
+      html: params.html,
+    })
+    if (error) throw new Error(error.message || 'Resend returned an error')
+    return data
+  } catch (resendError) {
+    console.error('Resend send failed, falling back to Plunk:', resendError)
+    try {
+      await sendViaPlunk(params)
+      return null
+    } catch (plunkError) {
+      console.error('Plunk fallback also failed:', plunkError)
+      throw new Error('Failed to send email via both Resend and Plunk')
+    }
+  }
 }
 
 export interface SendTicketEmailParams {
@@ -49,33 +107,22 @@ export const sendTicketEmail = async ({ order, tickets }: SendTicketEmailParams)
     minute: '2-digit',
   })
 
-  // Build one HTML block per ticket, each referencing its own embedded QR image
-  const attachments: EmailAttachment[] = []
+  // Each ticket's QR code is embedded directly as a base64 data URI rather
+  // than a provider-specific inline attachment (Resend's cid mechanism) —
+  // this renders identically regardless of which provider actually sends
+  // the email (Resend or the Plunk fallback), instead of only working on
+  // whichever provider's attachment format it was built for.
   const ticketBlocksHtml = tickets
-    .map((ticket, index) => {
-      const cid = `qrcode${index}@safwah`
-
+    .map((ticket) => {
       if (!ticket.qrCodeUrl) {
         throw new Error(`Ticket ${ticket.ticketCode} has no QR code generated yet`)
       }
-
-      // Strip the "data:image/png;base64," prefix, then convert to a Buffer —
-      // Resend's `content` field expects raw bytes (Buffer), not a base64
-      // string with a separate encoding flag like Nodemailer used.
-      const base64Data = ticket.qrCodeUrl.replace(/^data:image\/png;base64,/, '')
-      const buffer = Buffer.from(base64Data, 'base64')
-
-      attachments.push({
-        filename: `ticket-${ticket.ticketCode}.png`,
-        content: buffer,
-        contentId: cid, // Resend's field is "contentId", not "cid"
-      })
 
       return `
         <div style="border:1px solid #e2e2e2; border-radius:10px; padding:20px; margin-bottom:16px; text-align:center; font-family:Arial,sans-serif;">
           <p style="margin:0 0 4px; font-size:14px; color:#666;">Ticket Type</p>
           <p style="margin:0 0 16px; font-size:18px; font-weight:bold; color:#1a1a1a;">${ticket.tierSnapshot.name}</p>
-          <img src="cid:${cid}" alt="Ticket QR Code" style="width:220px; height:220px;" />
+          <img src="${ticket.qrCodeUrl}" alt="Ticket QR Code" style="width:220px; height:220px;" />
           <p style="margin:16px 0 0; font-size:12px; color:#999; word-break:break-all;">${ticket.ticketCode}</p>
         </div>
       `
@@ -119,25 +166,13 @@ export const sendTicketEmail = async ({ order, tickets }: SendTicketEmailParams)
     </div>
   `
 
-  const { data, error } = await resend.emails.send({
-    from: env.emailFrom, // e.g. "Safwah Ticketing <noreply@safwahtickets.com>"
+  return sendTransactionalEmail({
     to: buyer.email,
     subject: isFree
       ? `Your invitation to ${event.title}`
       : `Your ticket${tickets.length > 1 ? 's' : ''} for ${event.title}`,
     html,
-    attachments, // cid references above resolve to these inline attachments
   })
-
-  if (error) {
-    // Resend returns errors in the response rather than throwing, so we
-    // convert it into a real thrown error here — this keeps the calling
-    // code's try/catch (in the webhook / claimInvitation handlers)
-    // working exactly the same way it did with Nodemailer.
-    throw new Error(error.message || 'Failed to send email via Resend')
-  }
-
-  return data
 }
 
 // ---------------------------------------------------------------------
@@ -200,14 +235,11 @@ export const sendEventCreatedEmail = async ({
     <p style="margin:0 0 20px; color:#444;">${formatEventDate(event.startDate)}</p>
     <p style="font-size:14px; color:#666;">Next step: add your ticket tiers, then publish the event to make it visible to the public.</p>
   `
-  const { data, error } = await resend.emails.send({
-    from: env.emailFrom,
+  return sendTransactionalEmail({
     to: organizer.email,
     subject: `Your event "${event.title}" was created`,
     html: renderOrganizerEmailShell(organizer.fullName, body),
   })
-  if (error) throw new Error(error.message || 'Failed to send event-created email via Resend')
-  return data
 }
 
 export const sendSalesStartedEmail = async ({
@@ -225,14 +257,11 @@ export const sendSalesStartedEmail = async ({
     <p style="margin:0 0 20px; color:#444;">${formatEventDate(event.startDate)}</p>
     <p style="font-size:14px; color:#666;">Buyers can now purchase this tier.</p>
   `
-  const { data, error } = await resend.emails.send({
-    from: env.emailFrom,
+  return sendTransactionalEmail({
     to: organizer.email,
     subject: `${tier.name} tickets are now on sale — ${event.title}`,
     html: renderOrganizerEmailShell(organizer.fullName, body),
   })
-  if (error) throw new Error(error.message || 'Failed to send sales-started email via Resend')
-  return data
 }
 
 export const sendEarlyBirdEndedEmail = async ({
@@ -250,14 +279,11 @@ export const sendEarlyBirdEndedEmail = async ({
     <p style="margin:0 0 20px; color:#444;">${formatEventDate(event.startDate)}</p>
     <p style="font-size:14px; color:#666;">Buyers will now see your standard-priced tiers instead.</p>
   `
-  const { data, error } = await resend.emails.send({
-    from: env.emailFrom,
+  return sendTransactionalEmail({
     to: organizer.email,
     subject: `Early-bird pricing ended — ${event.title}`,
     html: renderOrganizerEmailShell(organizer.fullName, body),
   })
-  if (error) throw new Error(error.message || 'Failed to send early-bird-ended email via Resend')
-  return data
 }
 
 export const sendSalesEndedEmail = async ({
@@ -275,14 +301,11 @@ export const sendSalesEndedEmail = async ({
     <p style="margin:0 0 20px; color:#444;">${formatEventDate(event.startDate)}</p>
     <p style="font-size:14px; color:#666;">No further purchases can be made for this tier.</p>
   `
-  const { data, error } = await resend.emails.send({
-    from: env.emailFrom,
+  return sendTransactionalEmail({
     to: organizer.email,
     subject: `${tier.name} ticket sales have ended — ${event.title}`,
     html: renderOrganizerEmailShell(organizer.fullName, body),
   })
-  if (error) throw new Error(error.message || 'Failed to send sales-ended email via Resend')
-  return data
 }
 
 export const sendWelcomeEmail = async ({
@@ -294,14 +317,11 @@ export const sendWelcomeEmail = async ({
     <p style="font-size:15px; color:#444;">Thanks for signing up — we're glad to have you.</p>
     <p style="font-size:14px; color:#666;">Whether you're here to discover events or host your own, Safwah Ticketing makes it simple to buy, sell, and manage tickets across Nigeria.</p>
   `
-  const { data, error } = await resend.emails.send({
-    from: env.emailFrom,
+  return sendTransactionalEmail({
     to: user.email,
     subject: 'Welcome to Safwah Ticketing',
     html: renderOrganizerEmailShell(user.fullName, body),
   })
-  if (error) throw new Error(error.message || 'Failed to send welcome email via Resend')
-  return data
 }
 
 export const sendScannerInviteEmail = async ({
@@ -323,14 +343,11 @@ export const sendScannerInviteEmail = async ({
     <a href="${setPasswordUrl}" style="display:inline-block; background:#0f1f3d; color:#fff; padding:12px 24px; border-radius:8px; text-decoration:none; font-size:14px;">Set Your Password</a>
     <p style="font-size:12px; color:#999; margin-top:20px;">This link expires in 7 days.</p>
   `
-  const { data, error } = await resend.emails.send({
-    from: env.emailFrom,
+  return sendTransactionalEmail({
     to: scanner.email,
     subject: `You've been added as a scanner for ${event.title}`,
     html: renderOrganizerEmailShell(scanner.fullName, body),
   })
-  if (error) throw new Error(error.message || 'Failed to send scanner invite email via Resend')
-  return data
 }
 
 export const sendScannerAddedEmail = async ({
@@ -349,14 +366,11 @@ export const sendScannerAddedEmail = async ({
     <p style="font-size:14px; color:#666; margin-bottom:20px;">Log in to your existing Safwah account, then use the button below to go straight to the scan page for this event.</p>
     <a href="${scanUrl}" style="display:inline-block; background:#0f1f3d; color:#fff; padding:12px 24px; border-radius:8px; text-decoration:none; font-size:14px;">Go to Scan Page</a>
   `
-  const { data, error } = await resend.emails.send({
-    from: env.emailFrom,
+  return sendTransactionalEmail({
     to: scanner.email,
     subject: `Scanner access granted — ${event.title}`,
     html: renderOrganizerEmailShell(scanner.fullName, body),
   })
-  if (error) throw new Error(error.message || 'Failed to send scanner-added email via Resend')
-  return data
 }
 
 export const sendApplicationReceivedEmail = async ({
@@ -371,14 +385,11 @@ export const sendApplicationReceivedEmail = async ({
     <h2 style="font-size:20px; margin:20px 0 6px;">${event.title}</h2>
     <p style="font-size:14px; color:#666;">The organizer will review your application and let you know once a decision has been made.</p>
   `
-  const { data, error } = await resend.emails.send({
-    from: env.emailFrom,
+  return sendTransactionalEmail({
     to: applicant.email,
     subject: `Application received — ${event.title}`,
     html: renderOrganizerEmailShell(applicant.fullName, body),
   })
-  if (error) throw new Error(error.message || 'Failed to send application-received email via Resend')
-  return data
 }
 
 export const sendApplicationApprovedEmail = async ({
@@ -398,14 +409,11 @@ export const sendApplicationApprovedEmail = async ({
     <p style="font-size:14px; color:#666; margin-bottom:20px;">You can now ${eventType === 'invitation' ? 'claim your free ticket' : 'purchase your ticket'} below.</p>
     <a href="${eventUrl}" style="display:inline-block; background:#0f1f3d; color:#fff; padding:12px 24px; border-radius:8px; text-decoration:none; font-size:14px;">${ctaLabel}</a>
   `
-  const { data, error } = await resend.emails.send({
-    from: env.emailFrom,
+  return sendTransactionalEmail({
     to: applicant.email,
     subject: `You're approved — ${event.title}`,
     html: renderOrganizerEmailShell(applicant.fullName, body),
   })
-  if (error) throw new Error(error.message || 'Failed to send application-approved email via Resend')
-  return data
 }
 
 export const sendApplicationRejectedEmail = async ({
@@ -420,14 +428,11 @@ export const sendApplicationRejectedEmail = async ({
     <h2 style="font-size:20px; margin:20px 0 6px;">${event.title}</h2>
     <p style="font-size:14px; color:#666;">After review, we're unable to offer you a spot for this event at this time.</p>
   `
-  const { data, error } = await resend.emails.send({
-    from: env.emailFrom,
+  return sendTransactionalEmail({
     to: applicant.email,
     subject: `Update on your application — ${event.title}`,
     html: renderOrganizerEmailShell(applicant.fullName, body),
   })
-  if (error) throw new Error(error.message || 'Failed to send application-rejected email via Resend')
-  return data
 }
 
 export const sendVerificationEmail = async ({
@@ -443,14 +448,11 @@ export const sendVerificationEmail = async ({
     <a href="${verifyUrl}" style="display:inline-block; background:#0f1f3d; color:#fff; padding:12px 24px; border-radius:8px; text-decoration:none; font-size:14px; margin-top:12px;">Verify Email Address</a>
     <p style="font-size:12px; color:#999; margin-top:20px;">This link expires in 24 hours. If you didn't create a Safwah account, you can ignore this email.</p>
   `
-  const { data, error } = await resend.emails.send({
-    from: env.emailFrom,
+  return sendTransactionalEmail({
     to: user.email,
     subject: 'Verify your email — Safwah Ticketing',
     html: renderOrganizerEmailShell(user.fullName, body),
   })
-  if (error) throw new Error(error.message || 'Failed to send verification email via Resend')
-  return data
 }
 
 
@@ -467,12 +469,9 @@ export const sendPasswordResetEmail = async ({
     <a href="${resetUrl}" style="display:inline-block; background:#0f1f3d; color:#fff; padding:12px 24px; border-radius:8px; text-decoration:none; font-size:14px; margin-top:12px;">Reset Password</a>
     <p style="font-size:12px; color:#999; margin-top:20px;">This link expires in 1 hour. If you didn't request this, you can safely ignore this email — your password will not be changed.</p>
   `
-  const { data, error } = await resend.emails.send({
-    from: env.emailFrom,
+  return sendTransactionalEmail({
     to: user.email,
     subject: 'Reset your password — Safwah Ticketing',
     html: renderOrganizerEmailShell(user.fullName, body),
   })
-  if (error) throw new Error(error.message || 'Failed to send password reset email via Resend')
-  return data
 }

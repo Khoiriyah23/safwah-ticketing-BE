@@ -230,7 +230,13 @@ export const resendVerification: RequestHandler = async (req, res, next) => {
     user.emailVerificationExpires = new Date(Date.now() + 24 * 60 * 60 * 1000)
     await user.save()
 
-    await emailService.sendVerificationEmail({ user, token: rawVerificationToken })
+    // Same fire-and-forget pattern as initial registration — a Resend
+    // failure (quota, outage, etc.) should never surface as a raw error
+    // to the user; they just don't silently know the email didn't land,
+    // which matches what already happens on the register endpoint.
+    emailService
+      .sendVerificationEmail({ user, token: rawVerificationToken })
+      .catch((err) => console.error(`Failed to resend verification email for user ${user._id}`, err))
 
     res.status(200).json({ success: true, message: 'Verification email sent' })
   } catch (error) {
