@@ -4,6 +4,7 @@ import type { OrderDocument } from '../models/Order'
 import type { TicketDocument } from '../models/Ticket'
 
 const resend = new Resend(env.resendApiKey)
+const noncriticalEmailsEnabled = process.env.EMAIL_NONCRITICAL_ENABLED === 'true'
 
 /**
  * Formats kobo into a readable Naira string, e.g. 500000 -> "₦5,000"
@@ -229,6 +230,7 @@ export const sendEventCreatedEmail = async ({
   organizer: OrganizerRecipient
   event: EventSummary
 }) => {
+  if (!noncriticalEmailsEnabled) return null
   const body = `
     <p style="font-size:15px; color:#444;">Your event has been created as a draft.</p>
     <h2 style="font-size:20px; margin:20px 0 6px;">${event.title}</h2>
@@ -251,6 +253,7 @@ export const sendSalesStartedEmail = async ({
   event: EventSummary
   tier: TierSummary
 }) => {
+  if (!noncriticalEmailsEnabled) return null
   const body = `
     <p style="font-size:15px; color:#444;"><strong>${tier.name}</strong> ticket sales just went live for:</p>
     <h2 style="font-size:20px; margin:20px 0 6px;">${event.title}</h2>
@@ -273,6 +276,7 @@ export const sendEarlyBirdEndedEmail = async ({
   event: EventSummary
   tier: TierSummary
 }) => {
+  if (!noncriticalEmailsEnabled) return null
   const body = `
     <p style="font-size:15px; color:#444;">Your <strong>${tier.name}</strong> early-bird window has closed for:</p>
     <h2 style="font-size:20px; margin:20px 0 6px;">${event.title}</h2>
@@ -295,6 +299,7 @@ export const sendSalesEndedEmail = async ({
   event: EventSummary
   tier: TierSummary
 }) => {
+  if (!noncriticalEmailsEnabled) return null
   const body = `
     <p style="font-size:15px; color:#444;"><strong>${tier.name}</strong> ticket sales have closed for:</p>
     <h2 style="font-size:20px; margin:20px 0 6px;">${event.title}</h2>
@@ -313,6 +318,7 @@ export const sendWelcomeEmail = async ({
 }: {
   user: { fullName: string; email: string }
 }) => {
+  if (!noncriticalEmailsEnabled) return null
   const body = `
     <p style="font-size:15px; color:#444;">Thanks for signing up — we're glad to have you.</p>
     <p style="font-size:14px; color:#666;">Whether you're here to discover events or host your own, Safwah Ticketing makes it simple to buy, sell, and manage tickets across Nigeria.</p>
