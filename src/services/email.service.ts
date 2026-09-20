@@ -26,7 +26,7 @@ const sendViaPlunk = async (params: { to: string; subject: string; html: string 
     throw new Error('PLUNK_API_KEY is not set — cannot fall back')
   }
   const { name, email } = parseFromAddress(env.emailFrom)
-  const res = await fetch('https://api.useplunk.com/v1/send', {
+  const res = await fetch('https://next-api.useplunk.com/v1/send', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
