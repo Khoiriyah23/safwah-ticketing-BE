@@ -20,6 +20,10 @@ export const env = {
   paystackSecretKey: required('PAYSTACK_SECRET_KEY'),
   resendApiKey: required('RESEND_API_KEY'),
   emailFrom: required('EMAIL_FROM'),
+  // Optional — falls back gracefully if unset, since Resend remains the
+  // primary provider; Plunk is only used when Resend fails (e.g. daily
+  // quota exceeded).
+  plunkApiKey: process.env.PLUNK_API_KEY,
   frontendUrl: required('FRONTEND_URL'),
   cloudinaryUrl: required('CLOUDINARY_URL'),
 

@@ -184,3 +184,60 @@ export const reviewApplication: RequestHandler<
     next(error)
   }
 }
+
+// @route   POST /api/organizers/events/:eventId/applications/:applicationId/resend-notification
+// @desc    Manually re-send the approved/rejected email for an already-
+//          reviewed application — safety net for cases where the original
+//          send failed silently (e.g. hit Resend's daily quota) and the
+//          applicant never got notified.
+// Requires: protect + organizer must own the event (or admin)
+export const resendApplicationNotification: RequestHandler<{
+  eventId: string
+  applicationId: string
+}> = async (req, res, next) => {
+  try {
+    const { eventId, applicationId } = req.params
+    const organizer = req.user!
+
+    const event = await Event.findById(eventId)
+    if (!event) {
+      return res.status(404).json({ success: false, message: 'Event not found' })
+    }
+    if (event.organizer.toString() !== organizer._id.toString() && organizer.role !== 'admin') {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to manage applications for this event',
+      })
+    }
+
+    const application = await EventApplication.findOne({ _id: applicationId, event: eventId }).populate(
+      'applicant',
+      'fullName email'
+    )
+    if (!application) {
+      return res.status(404).json({ success: false, message: 'Application not found' })
+    }
+    if (application.status === 'pending') {
+      return res.status(400).json({
+        success: false,
+        message: 'This application has not been reviewed yet — nothing to resend',
+      })
+    }
+
+    const applicant = application.applicant as unknown as { fullName: string; email: string }
+
+    if (application.status === 'approved') {
+      await emailService.sendApplicationApprovedEmail({
+        applicant,
+        event: { title: event.title, identifier: event.slug || eventId },
+        eventType: event.eventType,
+      })
+    } else {
+      await emailService.sendApplicationRejectedEmail({ applicant, event: { title: event.title } })
+    }
+
+    res.status(200).json({ success: true, message: 'Notification resent' })
+  } catch (error) {
+    next(error)
+  }
+}
