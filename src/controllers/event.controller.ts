@@ -788,6 +788,18 @@ interface UpdateTierSalesWindowBody {
   salesEndDate?: string | null
 }
 
+interface UpdateTierFieldsBody {
+  name?: string
+  description?: string
+  price?: number
+  totalQuantity?: number
+  maxPerOrder?: number
+  minPerOrder?: number
+  perks?: string[]
+  isEarlyBird?: boolean
+  groupDiscounts?: { groupSize: number; discountPerPerson: number }[]
+}
+
 // @route   PATCH /api/events/:eventId/tiers/:tierId
 // @desc    Update a ticket tier's sales window (start/end date) only —
 //          deliberately NOT blocked by tickets-already-sold, since
@@ -798,11 +810,23 @@ interface UpdateTierSalesWindowBody {
 export const updateTicketTierSalesWindow: RequestHandler<
   { eventId: string; tierId: string },
   unknown,
-  UpdateTierSalesWindowBody
+  UpdateTierSalesWindowBody & UpdateTierFieldsBody
 > = async (req, res, next) => {
   try {
     const { eventId, tierId } = req.params
-    const { salesStartDate, salesEndDate } = req.body
+    const {
+      salesStartDate,
+      salesEndDate,
+      name,
+      description,
+      price,
+      totalQuantity,
+      maxPerOrder,
+      minPerOrder,
+      perks,
+      isEarlyBird,
+      groupDiscounts,
+    } = req.body
 
     const event = await Event.findById(eventId)
     if (!event) {
@@ -815,6 +839,110 @@ export const updateTicketTierSalesWindow: RequestHandler<
     const tier = await TicketTier.findOne({ _id: tierId, event: eventId })
     if (!tier) {
       return res.status(404).json({ success: false, message: 'Ticket tier not found' })
+    }
+
+    const editingDetails = [
+      name, description, price, totalQuantity, maxPerOrder,
+      minPerOrder, perks, isEarlyBird, groupDiscounts,
+    ].some((v) => v !== undefined)
+
+    if (editingDetails) {
+      const fail = (message: string) =>
+        res.status(400).json({ success: false, message })
+
+      if (event.status === 'cancelled' || event.status === 'completed') {
+        return fail(`Cannot edit tiers on a ${event.status} event`)
+      }
+
+      const hasSales = tier.soldCount > 0
+
+      if (name !== undefined) {
+        if (!name.trim()) return fail('Tier name cannot be empty')
+        tier.name = name.trim()
+      }
+
+      if (description !== undefined) {
+        tier.description = description.trim()
+      }
+
+      const newPrice = price !== undefined ? price : tier.price
+      if (price !== undefined) {
+        if (typeof price !== 'number' || !Number.isFinite(price) || price < 0) {
+          return fail('Price cannot be negative')
+        }
+        if (hasSales && price !== tier.price) {
+          return fail('Price cannot be changed once tickets in this tier have sold')
+        }
+        tier.price = price
+        tier.isFree = price === 0
+      }
+
+      if (totalQuantity !== undefined) {
+        if (!Number.isInteger(totalQuantity) || totalQuantity < 1) {
+          return fail('Total quantity must be at least 1')
+        }
+        const committed = tier.soldCount + tier.heldCount
+        if (totalQuantity < committed) {
+          return fail(`Quantity cannot be below the ${committed} already sold or held`)
+        }
+        if (hasSales && totalQuantity < tier.totalQuantity) {
+          return fail('Quantity can only be increased once tickets in this tier have sold')
+        }
+        tier.totalQuantity = totalQuantity
+      }
+
+      if (minPerOrder !== undefined || maxPerOrder !== undefined) {
+        const newMin = minPerOrder !== undefined ? minPerOrder : tier.minPerOrder
+        const newMax = maxPerOrder !== undefined ? maxPerOrder : tier.maxPerOrder
+        if (!Number.isInteger(newMin) || !Number.isInteger(newMax) || newMin < 1 || newMax < newMin) {
+          return fail('Per-order limits are invalid: minimum must be at least 1 and no more than the maximum')
+        }
+        tier.minPerOrder = newMin
+        tier.maxPerOrder = newMax
+      }
+
+      if (perks !== undefined) {
+        if (!Array.isArray(perks) || perks.some((p) => typeof p !== 'string')) {
+          return fail('Perks must be an array of text')
+        }
+        tier.perks = perks.map((p) => p.trim()).filter(Boolean)
+      }
+
+      if (isEarlyBird !== undefined) {
+        tier.isEarlyBird = !!isEarlyBird
+      }
+
+      if (groupDiscounts !== undefined) {
+        if (!Array.isArray(groupDiscounts)) return fail('groupDiscounts must be an array')
+        const seen = new Set<number>()
+        for (const gd of groupDiscounts) {
+          if (!ALLOWED_GROUP_SIZES.includes(gd.groupSize as (typeof ALLOWED_GROUP_SIZES)[number])) {
+            return fail(`Group size must be one of ${ALLOWED_GROUP_SIZES.join(', ')}`)
+          }
+          if (seen.has(gd.groupSize)) {
+            return fail(`Duplicate group size ${gd.groupSize} — each can only be configured once`)
+          }
+          seen.add(gd.groupSize)
+          if (typeof gd.discountPerPerson !== 'number' || gd.discountPerPerson < 0) {
+            return fail('Discount per person cannot be negative')
+          }
+        }
+        if (hasSales) {
+          const sig = (list: { groupSize: number; discountPerPerson: number }[]) =>
+            [...list]
+              .sort((a, b) => a.groupSize - b.groupSize)
+              .map((g) => `${g.groupSize}:${g.discountPerPerson}`)
+              .join('|')
+          if (sig(groupDiscounts) !== sig(tier.groupDiscounts)) {
+            return fail('Group discounts cannot be changed once tickets in this tier have sold')
+          }
+        }
+        tier.groupDiscounts = groupDiscounts
+      }
+
+      if (tier.groupDiscounts.some((g) => g.discountPerPerson > newPrice)) {
+        return fail('Discount per person cannot exceed the base ticket price')
+      }
     }
 
     if (salesStartDate !== undefined) {
@@ -830,7 +958,7 @@ export const updateTicketTierSalesWindow: RequestHandler<
 
     await tier.save()
 
-    res.status(200).json({ success: true, message: 'Sales window updated', tier })
+    res.status(200).json({ success: true, message: 'Tier updated', tier })
   } catch (error) {
     next(error)
   }
