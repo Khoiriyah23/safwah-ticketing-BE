@@ -225,6 +225,19 @@ export const resendVerification: RequestHandler = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Your email is already verified' })
     }
 
+    // Cooldown: expiry is always send-time + 24h, so last send = expiry - 24h.
+    // Blocks double-clicks and spam, which saves email quota.
+    if (user.emailVerificationExpires) {
+      const lastSentAt = user.emailVerificationExpires.getTime() - 24 * 60 * 60 * 1000
+      const waitMs = 60 * 1000 - (Date.now() - lastSentAt)
+      if (waitMs > 0) {
+        return res.status(429).json({
+          success: false,
+          message: `Please wait ${Math.ceil(waitMs / 1000)} seconds before requesting another verification email`,
+        })
+      }
+    }
+
     const rawVerificationToken = crypto.randomBytes(32).toString('hex')
     user.emailVerificationToken = hashToken(rawVerificationToken)
     user.emailVerificationExpires = new Date(Date.now() + 24 * 60 * 60 * 1000)
