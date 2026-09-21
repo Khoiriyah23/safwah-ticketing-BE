@@ -181,6 +181,15 @@ export const claimInvitation: RequestHandler<{ eventId: string }> = async (req, 
       })
     }
 
+    // Same rule as checkout: closed registration blocks new claimants, but
+    // approved applicants on gated events can still claim.
+    if (event.registrationClosed && !event.applicationRequired) {
+      return res.status(403).json({
+        success: false,
+        message: 'Registration for this event is closed',
+      })
+    }
+
     // Step 2 — prevent the same person claiming twice for the same event
     const existing = await Ticket.findOne({ event: eventId, buyer: user._id })
 
