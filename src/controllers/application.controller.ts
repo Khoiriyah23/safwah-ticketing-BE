@@ -185,6 +185,9 @@ export const reviewApplication: RequestHandler<
   }
 }
 
+// In-memory cooldown so repeated clicks don't burn email quota.
+const lastNotificationResend = new Map<string, number>()
+
 // @route   POST /api/organizers/events/:eventId/applications/:applicationId/resend-notification
 // @desc    Manually re-send the approved/rejected email for an already-
 //          reviewed application — safety net for cases where the original
@@ -224,6 +227,14 @@ export const resendApplicationNotification: RequestHandler<{
       })
     }
 
+    const lastResend = lastNotificationResend.get(applicationId)
+    if (lastResend && Date.now() - lastResend < 60 * 1000) {
+      return res.status(429).json({
+        success: false,
+        message: 'Notification was just resent. Please wait a minute before trying again.',
+      })
+    }
+
     const applicant = application.applicant as unknown as { fullName: string; email: string }
 
     if (application.status === 'approved') {
@@ -236,6 +247,7 @@ export const resendApplicationNotification: RequestHandler<{
       await emailService.sendApplicationRejectedEmail({ applicant, event: { title: event.title } })
     }
 
+    lastNotificationResend.set(applicationId, Date.now())
     res.status(200).json({ success: true, message: 'Notification resent' })
   } catch (error) {
     next(error)
