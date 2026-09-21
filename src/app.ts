@@ -74,6 +74,27 @@ const purchaseLimiter = rateLimit({
 })
 app.use('/api/orders/checkout', purchaseLimiter)
 
+// Limiters for auth routes. Register and forgot-password each send an email,
+// so these protect the daily email quota from bots. Limits are generous on
+// purpose: campus Wi-Fi and mobile carriers put many real users on one IP.
+const authEmailMessage = (what: string) => ({
+  success: false,
+  message: `Too many ${what} attempts from this network. Please try again later.`,
+})
+
+app.use(
+  '/api/auth/register',
+  rateLimit({ windowMs: 60 * 60 * 1000, max: 30, message: authEmailMessage('signup'), standardHeaders: true, legacyHeaders: false })
+)
+app.use(
+  '/api/auth/forgot-password',
+  rateLimit({ windowMs: 60 * 60 * 1000, max: 10, message: authEmailMessage('password reset'), standardHeaders: true, legacyHeaders: false })
+)
+app.use(
+  '/api/auth/login',
+  rateLimit({ windowMs: 15 * 60 * 1000, max: 60, message: authEmailMessage('login'), standardHeaders: true, legacyHeaders: false })
+)
+
 // ---------- Routes ----------
 app.use('/api', apiRouter)
 
