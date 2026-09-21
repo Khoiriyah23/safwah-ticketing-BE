@@ -92,6 +92,16 @@ export const checkout: RequestHandler<unknown, unknown, CheckoutBody> = async (r
         })
       }
     }
+    // Registration closed only blocks NEW buyers. On application-gated
+    // events, already-approved applicants passed the check above and may
+    // still complete their purchase.
+    if (event.registrationClosed && !event.applicationRequired) {
+      return res.status(403).json({
+        success: false,
+        message: 'Registration for this event is closed',
+      })
+    }
+
     // Step 3 — atomically hold each tier's tickets, one at a time
     // This is the core anti-oversell mechanism: findOneAndUpdate with a
     // condition on availableCount means MongoDB guarantees only one

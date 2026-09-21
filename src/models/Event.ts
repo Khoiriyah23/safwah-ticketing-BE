@@ -88,6 +88,10 @@ export interface IEvent {
   // additive, no existing event's behavior changes.
   applicationRequired: boolean
   applicationForm: { questions: ApplicationQuestion[] }
+  // Organizer-controlled switch that stops NEW applications (and new
+  // purchases/claims on non-gated events) while the event stays published.
+  // Never touches existing tickets, orders or applications.
+  registrationClosed: boolean
   paystackSubaccountCode: string
   platformFeePerTicket: number
   stats: EventStats
@@ -249,6 +253,11 @@ const eventSchema = new Schema<IEvent, EventModel>(
     },
 
     applicationRequired: {
+      type: Boolean,
+      default: false,
+    },
+
+    registrationClosed: {
       type: Boolean,
       default: false,
     },
