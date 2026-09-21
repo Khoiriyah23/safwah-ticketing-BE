@@ -402,6 +402,7 @@ export const sendApplicationReceivedEmail = async ({
   applicant: { fullName: string; email: string }
   event: { title: string }
 }) => {
+  if (!noncriticalEmailsEnabled) return null
   const body = `
     <p style="font-size:15px; color:#444;">Thanks for applying to:</p>
     <h2 style="font-size:20px; margin:20px 0 6px;">${event.title}</h2>
