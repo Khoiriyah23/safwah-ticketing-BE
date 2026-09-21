@@ -37,6 +37,13 @@ export const submitApplication: RequestHandler<{ eventId: string }, unknown, Sub
       })
     }
 
+    if (event.registrationClosed) {
+      return res.status(403).json({
+        success: false,
+        message: 'Applications for this event are closed',
+      })
+    }
+
     const questions = event.applicationForm?.questions ?? []
     const answerMap = new Map((answers ?? []).map((a) => [a.questionId, a.value]))
     for (const q of questions) {

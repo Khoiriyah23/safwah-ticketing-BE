@@ -572,6 +572,48 @@ export const getEventById: RequestHandler<{ eventId: string }> = async (req, res
   }
 }
 
+// @route   PATCH /api/events/:eventId/registration
+// @desc    Open or close registration for an event. Deliberately NOT blocked
+//          by tickets-already-sold (unlike updateEvent) — it only gates NEW
+//          activity and never modifies existing tickets, orders or
+//          applications. Uses updateOne so it can't trip whole-document
+//          validation on older events.
+export const setRegistrationClosed: RequestHandler<
+  { eventId: string },
+  unknown,
+  { closed?: boolean }
+> = async (req, res, next) => {
+  try {
+    const { eventId } = req.params
+    const { closed } = req.body
+
+    if (typeof closed !== 'boolean') {
+      return res.status(400).json({ success: false, message: '"closed" must be true or false' })
+    }
+
+    const event = await Event.findById(eventId)
+    if (!event) {
+      return res.status(404).json({ success: false, message: 'Event not found' })
+    }
+    if (event.organizer.toString() !== req.user!._id.toString()) {
+      return res.status(403).json({ success: false, message: 'You do not have permission to edit this event' })
+    }
+    if (event.status === 'cancelled' || event.status === 'completed') {
+      return res.status(400).json({ success: false, message: `Cannot change registration on a ${event.status} event` })
+    }
+
+    await Event.updateOne({ _id: event._id }, { $set: { registrationClosed: closed } })
+
+    res.status(200).json({
+      success: true,
+      message: closed ? 'Registration closed' : 'Registration reopened',
+      registrationClosed: closed,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
 interface UpdateEventBody {
   title?: string
   description?: string
