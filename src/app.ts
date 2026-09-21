@@ -84,7 +84,7 @@ const authEmailMessage = (what: string) => ({
 
 app.use(
   '/api/auth/register',
-  rateLimit({ windowMs: 60 * 60 * 1000, max: 30, message: authEmailMessage('signup'), standardHeaders: true, legacyHeaders: false })
+  rateLimit({ windowMs: 60 * 60 * 1000, max: 80, message: authEmailMessage('signup'), standardHeaders: true, legacyHeaders: false })
 )
 app.use(
   '/api/auth/forgot-password',
