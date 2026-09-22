@@ -442,6 +442,44 @@ interface ListEventsQuery {
 // @route   GET /api/events
 // @desc    Public — list published, upcoming events with optional filters
 // Query params: category, search, city, startDate, endDate, page, limit
+// Powers timeframe=all: upcoming events first (soonest first), then ended
+// events (most recently started first), paginated seamlessly across both.
+async function findUpcomingThenPast(
+  filter: FilterQuery<IEvent>,
+  skip: number,
+  limit: number
+): Promise<[InstanceType<typeof Event>[], number]> {
+  const now = new Date()
+  const upcomingFilter: FilterQuery<IEvent> = { ...filter, endDate: { $gte: now } }
+  const pastFilter: FilterQuery<IEvent> = { ...filter, endDate: { $lt: now } }
+
+  const [upcomingTotal, pastTotal] = await Promise.all([
+    Event.countDocuments(upcomingFilter),
+    Event.countDocuments(pastFilter),
+  ])
+
+  const upcoming =
+    skip < upcomingTotal
+      ? await Event.find(upcomingFilter)
+          .sort({ startDate: 1 })
+          .skip(skip)
+          .limit(limit)
+          .select('-paystackSubaccountCode')
+      : []
+
+  const remaining = limit - upcoming.length
+  const past =
+    remaining > 0
+      ? await Event.find(pastFilter)
+          .sort({ startDate: -1 })
+          .skip(Math.max(skip - upcomingTotal, 0))
+          .limit(remaining)
+          .select('-paystackSubaccountCode')
+      : []
+
+  return [[...upcoming, ...past], upcomingTotal + pastTotal]
+}
+
 export const listEvents: RequestHandler<unknown, unknown, unknown, ListEventsQuery> = async (
   req,
   res,
@@ -450,6 +488,7 @@ export const listEvents: RequestHandler<unknown, unknown, unknown, ListEventsQue
   try {
       const { category, search, city, startDate, endDate, eventType, timeframe, page, limit } = req.query
     const isPastTimeframe = timeframe === 'past'
+    const isAllTimeframe = timeframe === 'all'
 
 // Base filter — published events. Default (or timeframe=upcoming) shows
 // events that haven't ended yet; timeframe=past shows only ones that have.
@@ -483,7 +522,9 @@ if (eventType === 'paid' || eventType === 'invitation') {
     const limitNum = Math.min(Math.max(parseInt(limit ?? '12', 10) || 12, 1), 50) // cap at 50 per page
     const skip = (pageNum - 1) * limitNum
 
-        const [events, total] = await Promise.all([
+        const [events, total] = isAllTimeframe
+      ? await findUpcomingThenPast(filter, skip, limitNum)
+      : await Promise.all([
       Event.find(filter)
         .sort({ startDate: isPastTimeframe ? -1 : 1 })
         .skip(skip)
