@@ -116,6 +116,62 @@ export const listApplications: RequestHandler<{ eventId: string }> = async (req,
   }
 }
 
+function csvCell(value: string): string {
+  const s = value ?? ''
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+}
+
+// @route   GET /api/organizers/events/:eventId/applications/export
+// @desc    CSV of APPROVED applicants only — name, email, and one column per
+//          application question. Organizer-owned events (or admin) only.
+export const exportApprovedApplications: RequestHandler<{ eventId: string }> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const { eventId } = req.params
+    const organizer = req.user!
+
+    const event = await Event.findById(eventId)
+    if (!event) {
+      return res.status(404).json({ success: false, message: 'Event not found' })
+    }
+    if (event.organizer.toString() !== organizer._id.toString() && organizer.role !== 'admin') {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to export applications for this event',
+      })
+    }
+
+    const questions = event.applicationForm?.questions ?? []
+    const applications = await EventApplication.find({ event: eventId, status: 'approved' })
+      .populate('applicant', 'fullName email')
+      .sort({ createdAt: -1 })
+
+    const header = ['Name', 'Email', ...questions.map((q) => q.label)].map(csvCell).join(',')
+    const rows = applications.map((app) => {
+      const applicant = app.applicant as unknown as { fullName?: string; email?: string } | null
+      const answerByQuestion = new Map(app.answers.map((a) => [a.questionId, a.value]))
+      const cells = [
+        applicant?.fullName ?? '',
+        applicant?.email ?? '',
+        ...questions.map((q) => answerByQuestion.get(q.id) ?? ''),
+      ]
+      return cells.map(csvCell).join(',')
+    })
+
+    const csv = [header, ...rows].join('\r\n')
+    const filename = `${event.title.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-approved-applicants.csv`
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
+    res.status(200).send(csv)
+  } catch (error) {
+    next(error)
+  }
+}
+
 interface ReviewApplicationBody {
   status?: 'approved' | 'rejected'
 }
