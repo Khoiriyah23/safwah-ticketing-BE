@@ -123,7 +123,9 @@ function csvCell(value: string): string {
 
 // @route   GET /api/organizers/events/:eventId/applications/export
 // @desc    CSV of APPROVED applicants only — name, email, and one column per
-//          application question. Organizer-owned events (or admin) only.
+//          appli// @route   GET /api/organizers/events/:eventId/applications/export
+// @desc    CSV of ALL applicants (any status) — name, email, status, and one
+//          column per application question. Organizer-owned events (or admin) only.cation question. Organizer-owned events (or admin) only.
 export const exportApprovedApplications: RequestHandler<{ eventId: string }> = async (
   req,
   res,
@@ -145,24 +147,25 @@ export const exportApprovedApplications: RequestHandler<{ eventId: string }> = a
     }
 
     const questions = event.applicationForm?.questions ?? []
-    const applications = await EventApplication.find({ event: eventId, status: 'approved' })
+    const applications = await EventApplication.find({ event: eventId })
       .populate('applicant', 'fullName email')
       .sort({ createdAt: -1 })
 
-    const header = ['Name', 'Email', ...questions.map((q) => q.label)].map(csvCell).join(',')
+    const header = ['Name', 'Email', 'Status', ...questions.map((q) => q.label)].map(csvCell).join(',')
     const rows = applications.map((app) => {
       const applicant = app.applicant as unknown as { fullName?: string; email?: string } | null
       const answerByQuestion = new Map(app.answers.map((a) => [a.questionId, a.value]))
       const cells = [
         applicant?.fullName ?? '',
         applicant?.email ?? '',
+        app.status,
         ...questions.map((q) => answerByQuestion.get(q.id) ?? ''),
       ]
       return cells.map(csvCell).join(',')
     })
 
     const csv = [header, ...rows].join('\r\n')
-    const filename = `${event.title.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-approved-applicants.csv`
+    const filename = `${event.title.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-applicants.csv`
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8')
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
