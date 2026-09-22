@@ -17,7 +17,7 @@ import {
   getScanSummary,
 } from '../controllers/scanner.controller'
 import { protect, restrictTo } from '../middleware/auth.middleware'
-import { listApplications, reviewApplication, resendApplicationNotification } from '../controllers/application.controller'
+import { listApplications, reviewApplication, resendApplicationNotification, exportApprovedApplications } from '../controllers/application.controller'
 
 const router = Router()
 
@@ -41,6 +41,7 @@ router.delete('/events/:eventId/scanners/:scannerId', protect, restrictTo('organ
 
 // Application review — organizer/admin only
 router.get('/events/:eventId/applications', protect, restrictTo('organizer', 'admin'), listApplications)
+router.get('/events/:eventId/applications/export', protect, restrictTo('organizer', 'admin'), exportApprovedApplications)
 router.patch('/events/:eventId/applications/:applicationId', protect, restrictTo('organizer', 'admin'), reviewApplication)
 router.post('/events/:eventId/applications/:applicationId/resend-notification', protect, restrictTo('organizer', 'admin'), resendApplicationNotification)
 
