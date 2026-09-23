@@ -505,9 +505,23 @@ export const getEventAttendance: RequestHandler<{ eventId: string }> = async (re
       return acc
     }, {})
 
+    // Day 1 = the organizer's chosen event start date, regardless of which
+    // calendar days actually saw check-ins — so a day with zero scans still
+    // numbers correctly relative to the ones around it.
+    const startDay = new Date(event.startDate)
+    startDay.setHours(0, 0, 0, 0)
+    const dayNumberByDate: Record<string, number> = {}
+    for (const day of Object.keys(dailyCounts)) {
+      const d = new Date(`${day}T00:00:00`)
+      const diffDays = Math.round((d.getTime() - startDay.getTime()) / (1000 * 60 * 60 * 24))
+      dayNumberByDate[day] = diffDays + 1
+    }
+
     res.status(200).json({
       success: true,
+      eventStartDate: event.startDate,
       dailyCounts,
+      dayNumberByDate,
       records,
     })
   } catch (error) {
