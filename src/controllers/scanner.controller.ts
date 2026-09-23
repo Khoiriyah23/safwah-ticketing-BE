@@ -5,6 +5,7 @@ import EventScanner from '../models/EventScanner'
 import Ticket from '../models/Ticket'
 import User from '../models/User'
 import Attendance from '../models/Attendance'
+import { watDateString } from '../utils/date'
 import * as emailService from '../services/email.service'
 
 // Shared check: can this user scan/view check-in data for this event?
@@ -221,7 +222,7 @@ export const getScanSummary: RequestHandler<{ eventId: string }> = async (req, r
       event.checkInMode === 'multi-day'
         ? await Attendance.countDocuments({
             event: eventId,
-            checkInDay: new Date().toISOString().slice(0, 10),
+            checkInDay: watDateString(),
           })
         : tickets.filter((t) => t.isCheckedIn).length
 

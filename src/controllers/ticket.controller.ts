@@ -3,6 +3,7 @@ import Ticket from '../models/Ticket'
 import Event from '../models/Event'
 import EventScanner from '../models/EventScanner'
 import Attendance from '../models/Attendance'
+import { watDateString } from '../utils/date'
 
 interface CheckInBody {
   ticketCode?: string
@@ -100,7 +101,15 @@ export const checkIn: RequestHandler<unknown, unknown, CheckInBody> = async (req
         })
       }
 
-      const checkInDay = today.toISOString().slice(0, 10) // "YYYY-MM-DD"
+      const checkInDay = watDateString(today) // "YYYY-MM-DD" in WAT, not UTC
+
+      const startDayStr = watDateString(event.startDate)
+      const dayNumber =
+        Math.round(
+          (new Date(`${checkInDay}T00:00:00`).getTime() -
+            new Date(`${startDayStr}T00:00:00`).getTime()) /
+            (1000 * 60 * 60 * 24)
+        ) + 1
 
       try {
         await Attendance.create({
@@ -135,6 +144,7 @@ export const checkIn: RequestHandler<unknown, unknown, CheckInBody> = async (req
           groupSize: ticket.tierSnapshot.groupSize || 1,
           event: ticket.eventSnapshot.title,
           checkedInAt: new Date(),
+          dayNumber,
         },
       })
     }
