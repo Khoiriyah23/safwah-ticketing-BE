@@ -82,6 +82,7 @@ export interface IEvent {
   eventType: EventType
   invitation: EventInvitation
   checkInMode: CheckInMode
+  checkInsPerDay: number
   // When true, attendees must submit an application (answering
   // applicationForm.questions) and be approved by the organizer before
   // they're allowed to claim/buy a ticket. Default false — purely
@@ -251,6 +252,12 @@ const eventSchema = new Schema<IEvent, EventModel>(
       enum: ['single', 'multi-day'],
       default: 'single',
     },
+    checkInsPerDay: {
+      type: Number,
+      default: 1,
+      min: 1,
+    },
+
 
     applicationRequired: {
       type: Boolean,

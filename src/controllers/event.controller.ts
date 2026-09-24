@@ -18,6 +18,7 @@ interface CreateEventBody {
   tags?: string[]
   eventType?: string
   checkInMode?: string
+  checkInsPerDay?: number
   applicationRequired?: boolean
   applicationForm?: { questions: ApplicationQuestion[] }
 }
@@ -40,6 +41,7 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
       tags,
       eventType,
       checkInMode,
+      checkInsPerDay,
       applicationRequired,
       applicationForm,
     } = req.body
@@ -74,6 +76,8 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
     // Step 2b — validate eventType if provided (defaults to 'paid' on the schema)
     const safeEventType = eventType === 'invitation' ? 'invitation' : 'paid'
     const safeCheckInMode = checkInMode === 'multi-day' ? 'multi-day' : 'single'
+    const safeCheckInsPerDay =
+      Number.isInteger(checkInsPerDay) && (checkInsPerDay as number) >= 1 ? (checkInsPerDay as number) : 1
 
     // Step 3 — date sanity check
     const start = new Date(startDate)
@@ -135,6 +139,7 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
       tags,
       eventType: safeEventType,
       checkInMode: safeCheckInMode,
+      checkInsPerDay: safeCheckInsPerDay,
       applicationRequired: !!applicationRequired,
       applicationForm: applicationRequired ? applicationForm : undefined,
       paystackSubaccountCode: organizerProfile.paystack.subaccountCode,
@@ -667,6 +672,7 @@ interface UpdateEventBody {
   endDate?: string
   tags?: string[]
   checkInMode?: string
+  checkInsPerDay?: number
   applicationRequired?: boolean
   applicationForm?: { questions: ApplicationQuestion[] }
 }
@@ -718,6 +724,7 @@ export const updateEvent: RequestHandler<{ eventId: string }, unknown, UpdateEve
       endDate,
       tags,
       checkInMode,
+      checkInsPerDay,
       applicationRequired,
       applicationForm,
     } = req.body
@@ -787,6 +794,15 @@ const nextVenue = venue
     if (tags) event.tags = tags
     if (checkInMode === 'multi-day' || checkInMode === 'single') {
       event.checkInMode = checkInMode
+    }
+    if (checkInsPerDay !== undefined) {
+      if (!Number.isInteger(checkInsPerDay) || checkInsPerDay < 1) {
+        return res.status(400).json({
+          success: false,
+          message: 'checkInsPerDay must be a whole number of 1 or more',
+        })
+      }
+      event.checkInsPerDay = checkInsPerDay
     }
     if (applicationRequired !== undefined) {
       event.applicationRequired = applicationRequired

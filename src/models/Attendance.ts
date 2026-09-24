@@ -10,6 +10,7 @@ export interface IAttendance {
   // (not a Date) — avoids timezone ambiguity when comparing "is this the
   // same day as an earlier scan today".
   checkInDay: string
+  sessionNumber: number
   checkedInAt: Date
   scannedBy: Types.ObjectId
 }
@@ -34,6 +35,11 @@ const attendanceSchema = new Schema<IAttendance, AttendanceModel>(
       type: String,
       required: true,
     },
+    sessionNumber: {
+      type: Number,
+      required: true,
+    },
+
     checkedInAt: {
       type: Date,
       default: Date.now,
@@ -47,9 +53,9 @@ const attendanceSchema = new Schema<IAttendance, AttendanceModel>(
   { timestamps: true }
 )
 
-// One check-in per ticket per day — this IS the anti-duplicate-scan guard
+// One check-in per ticket per day per session — this IS the anti-duplicate-scan guard
 // for multi-day events, enforced at the database level.
-attendanceSchema.index({ ticket: 1, checkInDay: 1 }, { unique: true })
+attendanceSchema.index({ ticket: 1, checkInDay: 1, sessionNumber: 1 }, { unique: true })
 attendanceSchema.index({ event: 1, checkInDay: 1 })
 
 const Attendance = model<IAttendance, AttendanceModel>('Attendance', attendanceSchema)

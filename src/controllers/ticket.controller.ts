@@ -111,26 +111,48 @@ export const checkIn: RequestHandler<unknown, unknown, CheckInBody> = async (req
             (1000 * 60 * 60 * 24)
         ) + 1
 
-      try {
-        await Attendance.create({
-          ticket: ticket._id,
-          event: event._id,
-          checkInDay,
-          scannedBy: user._id,
-        })
-      } catch (err) {
-        // Duplicate key = already checked in today — the unique index on
-        // (ticket, checkInDay) is what actually enforces this atomically,
-        // the same way ticket holds prevent overselling elsewhere.
-        if ((err as { code?: number }).code === 11000) {
+      const checkInsAllowed = event.checkInsPerDay || 1
+      let attendanceCreated = false
+
+      for (let attempt = 0; attempt < 2 && !attendanceCreated; attempt++) {
+        const todaysCount = await Attendance.countDocuments({ ticket: ticket._id, checkInDay })
+
+        if (todaysCount >= checkInsAllowed) {
           return res.status(409).json({
             success: false,
             valid: false,
             alreadyUsed: true,
-            message: 'Already checked in today',
+            message:
+              checkInsAllowed === 1
+                ? 'Already checked in today'
+                : `Already checked in for all sessions today (${todaysCount}/${checkInsAllowed} used)`,
           })
         }
-        throw err
+
+        try {
+          await Attendance.create({
+            ticket: ticket._id,
+            event: event._id,
+            checkInDay,
+            sessionNumber: todaysCount + 1,
+            scannedBy: user._id,
+          })
+          attendanceCreated = true
+        } catch (err) {
+          // Duplicate key = another scanner grabbed this exact session
+          // slot a moment ago — the unique index on
+          // (ticket, checkInDay, sessionNumber) enforces this atomically.
+          // Loop re-counts and retries once before giving up.
+          if ((err as { code?: number }).code !== 11000) throw err
+          if (attempt === 1) {
+            return res.status(409).json({
+              success: false,
+              valid: false,
+              alreadyUsed: true,
+              message: 'Already checked in for all sessions today',
+            })
+          }
+        }
       }
 
       return res.status(200).json({
