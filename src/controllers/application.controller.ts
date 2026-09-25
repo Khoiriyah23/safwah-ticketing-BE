@@ -116,7 +116,7 @@ export const listApplications: RequestHandler<{ eventId: string }> = async (req,
   }
 }
 
-function csvCell(value: string): string {
+export function csvCell(value: string): string {
   const s = value ?? ''
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
