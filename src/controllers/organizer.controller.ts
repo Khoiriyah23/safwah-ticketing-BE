@@ -1,5 +1,6 @@
 import type { RequestHandler } from 'express'
 import type { FilterQuery } from 'mongoose'
+import { csvCell } from './application.controller'
 import OrganizerProfile from '../models/OrganizerProfile'
 import User from '../models/User'
 import Event, { type IEvent } from '../models/Event'
@@ -524,6 +525,125 @@ export const getEventAttendance: RequestHandler<{ eventId: string }> = async (re
       dayNumberByDate,
       records,
     })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   GET /api/organizers/events/:eventId/attendance/export
+// @desc    CSV of every ticket holder for a multi-day check-in event, with
+//          a Present/Absent summary per day plus a detailed per-session
+//          breakdown — so the organizer can see who showed up AND who
+//          didn't, not just who scanned (Attendance only has scan records).
+export const exportEventAttendance: RequestHandler<{ eventId: string }> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const { eventId } = req.params
+    const organizer = req.user!
+
+    const event = await Event.findById(eventId)
+    if (!event) {
+      return res.status(404).json({ success: false, message: 'Event not found' })
+    }
+    if (event.organizer.toString() !== organizer._id.toString() && organizer.role !== 'admin') {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to export attendance for this event',
+      })
+    }
+    if (event.checkInMode !== 'multi-day') {
+      return res.status(400).json({
+        success: false,
+        message: 'This event does not use multi-day check-in',
+      })
+    }
+
+    const [tickets, records] = await Promise.all([
+      Ticket.find({ event: eventId }),
+      Attendance.find({ event: eventId }).sort({ checkInDay: 1, sessionNumber: 1 }),
+    ])
+
+    const checkInsAllowed = event.checkInsPerDay || 1
+
+    // Distinct days that actually saw at least one scan, in order —
+    // avoids listing every calendar day of the event's span if scanning
+    // only happened on some of them.
+    const days = Array.from(new Set(records.map((r) => r.checkInDay))).sort()
+
+    const startDay = new Date(event.startDate)
+    startDay.setHours(0, 0, 0, 0)
+    const dayNumberByDate: Record<string, number> = {}
+    for (const day of days) {
+      const d = new Date(`${day}T00:00:00`)
+      const diffDays = Math.round((d.getTime() - startDay.getTime()) / (1000 * 60 * 60 * 24))
+      dayNumberByDate[day] = diffDays + 1
+    }
+
+    // ticketId -> day -> Set of sessionNumbers that were scanned
+    const attendanceByTicket = new Map<string, Map<string, Set<number>>>()
+    for (const r of records) {
+      const ticketId = r.ticket.toString()
+      if (!attendanceByTicket.has(ticketId)) attendanceByTicket.set(ticketId, new Map())
+      const byDay = attendanceByTicket.get(ticketId)!
+      if (!byDay.has(r.checkInDay)) byDay.set(r.checkInDay, new Set())
+      byDay.get(r.checkInDay)!.add(r.sessionNumber)
+    }
+
+    const summaryHeaders = days.map((day) => `Day ${dayNumberByDate[day]}`)
+    const detailHeaders =
+      checkInsAllowed > 1
+        ? days.flatMap((day) =>
+            Array.from({ length: checkInsAllowed }, (_, i) => `Day ${dayNumberByDate[day]} Session ${i + 1}`)
+          )
+        : []
+
+    const header = [
+      'Name',
+      'Email',
+      'Ticket Code',
+      ...summaryHeaders,
+      ...detailHeaders,
+    ]
+      .map(csvCell)
+      .join(',')
+
+    const rows = tickets.map((ticket) => {
+      const byDay = attendanceByTicket.get(ticket._id.toString()) ?? new Map<string, Set<number>>()
+
+      const summaryCells = days.map((day) => {
+        const count = byDay.get(day)?.size ?? 0
+        if (checkInsAllowed === 1) return count > 0 ? 'Present' : 'Absent'
+        return `${count}/${checkInsAllowed}`
+      })
+
+      const detailCells =
+        checkInsAllowed > 1
+          ? days.flatMap((day) =>
+              Array.from({ length: checkInsAllowed }, (_, i) =>
+                byDay.get(day)?.has(i + 1) ? 'Present' : 'Absent'
+              )
+            )
+          : []
+
+      const cells = [
+        ticket.buyerSnapshot.fullName,
+        ticket.buyerSnapshot.email,
+        ticket.ticketCode,
+        ...summaryCells,
+        ...detailCells,
+      ]
+      return cells.map(csvCell).join(',')
+    })
+
+    const csv = [header, ...rows].join('\r\n')
+    const filename = `${event.title.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-attendance.csv`
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
+    res.status(200).send(csv)
   } catch (error) {
     next(error)
   }
