@@ -673,6 +673,8 @@ interface UpdateEventBody {
   tags?: string[]
   checkInMode?: string
   checkInsPerDay?: number
+  merchEnabled?: boolean
+  merchFulfillmentMode?: string
   applicationRequired?: boolean
   applicationForm?: { questions: ApplicationQuestion[] }
 }
@@ -725,6 +727,8 @@ export const updateEvent: RequestHandler<{ eventId: string }, unknown, UpdateEve
       tags,
       checkInMode,
       checkInsPerDay,
+      merchEnabled,
+      merchFulfillmentMode,
       applicationRequired,
       applicationForm,
     } = req.body
@@ -803,6 +807,18 @@ const nextVenue = venue
         })
       }
       event.checkInsPerDay = checkInsPerDay
+    }
+    if (merchEnabled !== undefined) {
+      event.merchEnabled = merchEnabled
+    }
+    if (merchFulfillmentMode !== undefined) {
+      if (!['pickup', 'ship', 'both'].includes(merchFulfillmentMode)) {
+        return res.status(400).json({
+          success: false,
+          message: 'merchFulfillmentMode must be pickup, ship, or both',
+        })
+      }
+      event.merchFulfillmentMode = merchFulfillmentMode as 'pickup' | 'ship' | 'both'
     }
     if (applicationRequired !== undefined) {
       event.applicationRequired = applicationRequired

@@ -83,6 +83,8 @@ export interface IEvent {
   invitation: EventInvitation
   checkInMode: CheckInMode
   checkInsPerDay: number
+  merchEnabled: boolean
+  merchFulfillmentMode: 'pickup' | 'ship' | 'both'
   // When true, attendees must submit an application (answering
   // applicationForm.questions) and be approved by the organizer before
   // they're allowed to claim/buy a ticket. Default false — purely
@@ -256,6 +258,16 @@ const eventSchema = new Schema<IEvent, EventModel>(
       type: Number,
       default: 1,
       min: 1,
+    },
+
+    merchEnabled: {
+      type: Boolean,
+      default: false,
+    },
+    merchFulfillmentMode: {
+      type: String,
+      enum: ['pickup', 'ship', 'both'],
+      default: 'pickup',
     },
 
 
