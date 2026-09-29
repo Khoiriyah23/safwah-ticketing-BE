@@ -11,7 +11,7 @@ cloudinary.config({
  */
 export const uploadImage = (
   buffer: Buffer,
-  folder: 'event-covers' | 'organizer-logos'
+  folder: 'event-covers' | 'organizer-logos' | 'merch-images'
 ): Promise<string> => {
   return new Promise((resolve, reject) => {
     const uploadStream = cloudinary.uploader.upload_stream(
