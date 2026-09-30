@@ -125,10 +125,15 @@ export const updateMerchItem: RequestHandler<{ itemId: string }, unknown, MerchI
     if (name !== undefined) item.name = name
     if (description !== undefined) item.description = description
     if (images !== undefined) item.images = images
-    if (variants !== undefined) item.variants = variants
     if (stock !== undefined) item.stock = stock
     if (events !== undefined) item.events = events as never
     if (isActive !== undefined) item.isActive = isActive
+    if (variants !== undefined) {
+      item.variants = variants.map((v) => {
+        const existing = item.variants.find((ev) => ev.label === v.label)
+        return { label: v.label, stock: v.stock, heldCount: existing?.heldCount ?? 0 }
+      })
+    }
 
     await item.save()
     return res.status(200).json({ success: true, item })

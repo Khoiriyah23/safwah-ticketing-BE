@@ -3,6 +3,7 @@ import { Schema, model, type HydratedDocument, type Model, Types } from 'mongoos
 export interface MerchVariant {
   label: string // e.g. 'Medium', 'Red', 'Medium / Red'
   stock: number
+  heldCount: number // reserved by pending (unpaid) orders — prevents overselling
 }
 
 export interface IMerchItem {
@@ -18,6 +19,7 @@ export interface IMerchItem {
   price: number // in kobo
   variants: MerchVariant[] // empty array = no variants, single stock count on the item itself
   stock: number // used only when variants is empty
+  heldCount: number // reserved by pending (unpaid) orders — used only when variants is empty
   isActive: boolean // organizer can hide/retire an item
   createdAt: Date
   updatedAt: Date
@@ -72,12 +74,19 @@ const merchItemSchema = new Schema<IMerchItem, MerchItemModel>(
         {
           label: { type: String, required: true },
           stock: { type: Number, required: true, min: 0 },
+          heldCount: { type: Number, default: 0, min: 0 },
         },
       ],
       default: [],
     },
 
     stock: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+
+    heldCount: {
       type: Number,
       default: 0,
       min: 0,
