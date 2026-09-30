@@ -85,6 +85,7 @@ export interface IEvent {
   checkInsPerDay: number
   merchEnabled: boolean
   merchFulfillmentMode: 'pickup' | 'ship' | 'both'
+  merchPlatformFeePerItem: number
   // When true, attendees must submit an application (answering
   // applicationForm.questions) and be approved by the organizer before
   // they're allowed to claim/buy a ticket. Default false — purely
@@ -268,6 +269,11 @@ const eventSchema = new Schema<IEvent, EventModel>(
       type: String,
       enum: ['pickup', 'ship', 'both'],
       default: 'pickup',
+    },
+    // Safwah platform fee per merch item in kobo (₦200 = 20000 kobo)
+    merchPlatformFeePerItem: {
+      type: Number,
+      default: 20000, // in kobo
     },
 
 
