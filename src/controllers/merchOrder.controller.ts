@@ -159,15 +159,26 @@ export const checkoutMerch: RequestHandler<unknown, unknown, CheckoutBody> = asy
           updatedItem = await MerchItem.findOneAndUpdate(
             {
               _id: merchItemId,
-              variants: {
-                $elemMatch: {
-                  label: variantLabel,
-                  $expr: { $gte: [{ $subtract: ['$stock', '$heldCount'] }, quantity] },
+              'variants.label': variantLabel,
+              $expr: {
+                $let: {
+                  vars: {
+                    variant: {
+                      $first: {
+                        $filter: {
+                          input: '$variants',
+                          as: 'v',
+                          cond: { $eq: ['$$v.label', variantLabel] },
+                        },
+                      },
+                    },
+                  },
+                  in: { $gte: [{ $subtract: ['$$variant.stock', '$$variant.heldCount'] }, quantity] },
                 },
               },
             },
-            { $inc: { 'variants.$.heldCount': quantity } },
-            { new: true }
+            { $inc: { 'variants.$[v].heldCount': quantity } },
+            { new: true, arrayFilters: [{ 'v.label': variantLabel }] }
           )
           if (!updatedItem) {
             throw new HoldFailure(
@@ -209,6 +220,9 @@ export const checkoutMerch: RequestHandler<unknown, unknown, CheckoutBody> = asy
         feeLines.push({ unitPriceKobo: unitPrice, quantity })
       }
     } catch (holdError) {
+      if (!(holdError instanceof HoldFailure)) {
+        console.error('Merch checkout hold error:', holdError)
+      }
       for (const held of heldItems) {
         if (held.variantLabel) {
           await MerchItem.updateOne(
