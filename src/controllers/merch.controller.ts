@@ -11,6 +11,7 @@ interface MerchItemBody {
   variants?: { label: string; stock: number }[]
   stock?: number
   events?: string[]
+  isActive?: boolean
 }
 
 // @route   POST /api/merch
@@ -100,7 +101,7 @@ export const updateMerchItem: RequestHandler<{ itemId: string }, unknown, MerchI
       return res.status(403).json({ success: false, message: 'You do not own this item' })
     }
 
-    const { name, description, images, price, variants, stock, events } = req.body
+    const { name, description, images, price, variants, stock, events, isActive } = req.body
 
     if (price !== undefined) {
       if (price < 0) {
@@ -127,6 +128,7 @@ export const updateMerchItem: RequestHandler<{ itemId: string }, unknown, MerchI
     if (variants !== undefined) item.variants = variants
     if (stock !== undefined) item.stock = stock
     if (events !== undefined) item.events = events as never
+    if (isActive !== undefined) item.isActive = isActive
 
     await item.save()
     return res.status(200).json({ success: true, item })
