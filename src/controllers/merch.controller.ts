@@ -142,6 +142,34 @@ export const updateMerchItem: RequestHandler<{ itemId: string }, unknown, MerchI
   }
 }
 
+// @route   GET /api/merch/event/:eventId
+// @desc    Public (logged-in) — list active merch items available for a
+//          specific event, for the buyer-facing shop page.
+export const listMerchForEvent: RequestHandler<{ eventId: string }> = async (req, res, next) => {
+  try {
+    const { eventId } = req.params
+
+    const event = await Event.findById(eventId)
+    if (!event || !event.merchEnabled) {
+      return res.status(404).json({ success: false, message: 'Merch is not available for this event' })
+    }
+
+    const items = await MerchItem.find({
+      isActive: true,
+      $or: [{ events: eventId }, { events: { $size: 0 } }],
+      organizer: event.organizer,
+    }).sort({ createdAt: -1 })
+
+    res.status(200).json({
+      success: true,
+      items,
+      fulfillmentMode: event.merchFulfillmentMode,
+    })
+  } catch (err) {
+    next(err)
+  }
+}
+
 // @route   DELETE /api/merch/:itemId
 // @desc    Retire a merch item (soft delete — keeps history for past orders)
 export const deleteMerchItem: RequestHandler<{ itemId: string }> = async (req, res, next) => {
