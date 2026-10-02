@@ -12,6 +12,10 @@ import {
   exportEventAttendance,
 } from '../controllers/organizer.controller'
 import {
+  listEventMerchOrders,
+  updateMerchOrderFulfillment,
+} from '../controllers/merchOrder.controller'
+import {
   inviteScanner,
   listScanners,
   revokeScanner,
@@ -35,6 +39,8 @@ router.get('/events/:eventId/analytics', protect, restrictTo('organizer', 'admin
 router.get('/events/:eventId/attendees', protect, restrictTo('organizer', 'admin'), getEventAttendees)
 router.get('/events/:eventId/attendance', protect, restrictTo('organizer', 'admin'), getEventAttendance)
 router.get('/events/:eventId/attendance/export', protect, restrictTo('organizer', 'admin'), exportEventAttendance)
+router.get('/events/:eventId/merch-orders', protect, restrictTo('organizer', 'admin'), listEventMerchOrders)
+router.patch('/merch-orders/:orderId/fulfill', protect, restrictTo('organizer', 'admin'), updateMerchOrderFulfillment)
 
 // Scanner management — organizer/admin only
 router.post('/events/:eventId/scanners', protect, restrictTo('organizer', 'admin'), inviteScanner)
