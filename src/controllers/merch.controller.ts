@@ -149,14 +149,18 @@ export const listMerchForEvent: RequestHandler<{ eventId: string }> = async (req
   try {
     const { eventId } = req.params
 
-    const event = await Event.findById(eventId)
+    // Support both a raw MongoDB ObjectId and the URL-friendly slug used in
+    // event links — same resolution as getEventById in event.controller.ts.
+    const isObjectId = /^[0-9a-fA-F]{24}$/.test(eventId)
+    const event = await (isObjectId ? Event.findById(eventId) : Event.findOne({ slug: eventId }))
+
     if (!event || !event.merchEnabled) {
       return res.status(404).json({ success: false, message: 'Merch is not available for this event' })
     }
 
     const items = await MerchItem.find({
       isActive: true,
-      $or: [{ events: eventId }, { events: { $size: 0 } }],
+      $or: [{ events: event._id }, { events: { $size: 0 } }],
       organizer: event.organizer,
     }).sort({ createdAt: -1 })
 
@@ -164,6 +168,7 @@ export const listMerchForEvent: RequestHandler<{ eventId: string }> = async (req
       success: true,
       items,
       fulfillmentMode: event.merchFulfillmentMode,
+      eventId: event._id,
     })
   } catch (err) {
     next(err)
