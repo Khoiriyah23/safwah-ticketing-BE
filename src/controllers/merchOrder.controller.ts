@@ -1,0 +1,499 @@
+import crypto from 'crypto'
+import type { RequestHandler, Response } from 'express'
+import MerchOrder, { type MerchOrderItem, type MerchOrderDocument } from '../models/MerchOrder'
+import MerchItem from '../models/MerchItem'
+import Event from '../models/Event'
+import * as paystackService from '../services/paystack.service'
+import * as feeService from '../services/fee.service'
+
+// Thrown inside the hold loop when an item can't be reserved — carries the
+// HTTP status so the catch block can roll back and answer correctly.
+class HoldFailure extends Error {
+  constructor(
+    public status: number,
+    message: string
+  ) {
+    super(message)
+  }
+}
+
+interface CheckoutItem {
+  merchItemId?: string
+  variantLabel?: string
+  quantity?: number
+}
+
+interface ShippingAddressBody {
+  fullName?: string
+  phone?: string
+  address?: string
+  city?: string
+  state?: string
+  country?: string
+}
+
+interface CheckoutBody {
+  eventId?: string
+  items?: CheckoutItem[]
+  fulfillmentMode?: 'pickup' | 'ship'
+  shippingAddress?: ShippingAddressBody
+}
+
+// @route   POST /api/merch-orders/checkout
+// @desc    Step 1 of merch checkout — atomically hold the requested merch
+//          stock and create a pending MerchOrder. No payment has happened yet.
+// Requires: protect middleware (req.user must exist)
+export const checkoutMerch: RequestHandler<unknown, unknown, CheckoutBody> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const { eventId, items, fulfillmentMode, shippingAddress } = req.body
+    const user = req.user!
+
+    if (!user.isVerified) {
+      return res.status(403).json({
+        success: false,
+        message: 'Please verify your email address before purchasing merch',
+      })
+    }
+
+    if (!eventId || !Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'eventId and at least one item are required',
+      })
+    }
+
+    for (const item of items) {
+      if (!item.merchItemId || !item.quantity || item.quantity < 1) {
+        return res.status(400).json({
+          success: false,
+          message: 'Each item must have a valid merchItemId and quantity of at least 1',
+        })
+      }
+    }
+
+    const event = await Event.findById(eventId)
+    if (!event) {
+      return res.status(404).json({ success: false, message: 'Event not found' })
+    }
+
+    if (!event.merchEnabled) {
+      return res.status(400).json({
+        success: false,
+        message: 'Merch is not available for this event',
+      })
+    }
+
+    // Step — resolve which fulfillment mode applies to this order
+    let resolvedMode: 'pickup' | 'ship'
+    if (event.merchFulfillmentMode === 'both') {
+      if (fulfillmentMode !== 'pickup' && fulfillmentMode !== 'ship') {
+        return res.status(400).json({
+          success: false,
+          message: 'Please choose pickup or shipping for this order',
+        })
+      }
+      resolvedMode = fulfillmentMode
+    } else {
+      resolvedMode = event.merchFulfillmentMode as 'pickup' | 'ship'
+    }
+
+    let validatedShippingAddress: ShippingAddressBody | undefined
+    if (resolvedMode === 'ship') {
+      const { fullName, phone, address, city, state, country } = shippingAddress || {}
+      if (!fullName || !phone || !address || !city || !state) {
+        return res.status(400).json({
+          success: false,
+          message: 'Full name, phone, address, city and state are required for shipping',
+        })
+      }
+      validatedShippingAddress = {
+        fullName,
+        phone,
+        address,
+        city,
+        state,
+        country: country || 'Nigeria',
+      }
+    }
+
+    // Step — atomically hold stock for each item, one at a time
+    const heldItems: Array<{ merchItemId: string; variantLabel?: string; quantity: number }> = []
+    const orderItems: MerchOrderItem[] = []
+    const feeLines: feeService.TierLine[] = []
+
+    try {
+      for (const { merchItemId, variantLabel, quantity } of items as Array<{
+        merchItemId: string
+        variantLabel?: string
+        quantity: number
+      }>) {
+        const merchItem = await MerchItem.findById(merchItemId)
+
+        if (!merchItem) {
+          throw new HoldFailure(404, 'Merch item not found')
+        }
+
+        if (!merchItem.isActive) {
+          throw new HoldFailure(400, `${merchItem.name} is no longer available`)
+        }
+
+        // An item with an empty `events` array is available for every one
+        // of this organizer's events; otherwise it must explicitly include
+        // this event.
+        const availableForEvent =
+          merchItem.events.length === 0 ||
+          merchItem.events.some((e) => e.toString() === eventId)
+        if (!availableForEvent) {
+          throw new HoldFailure(400, `${merchItem.name} is not available for this event`)
+        }
+
+        let updatedItem
+        if (merchItem.variants.length > 0) {
+          if (!variantLabel) {
+            throw new HoldFailure(400, `Please choose a size/variant for ${merchItem.name}`)
+          }
+          updatedItem = await MerchItem.findOneAndUpdate(
+            {
+              _id: merchItemId,
+              'variants.label': variantLabel,
+              $expr: {
+                $let: {
+                  vars: {
+                    variant: {
+                      $first: {
+                        $filter: {
+                          input: '$variants',
+                          as: 'v',
+                          cond: { $eq: ['$$v.label', variantLabel] },
+                        },
+                      },
+                    },
+                  },
+                  in: { $gte: [{ $subtract: ['$$variant.stock', '$$variant.heldCount'] }, quantity] },
+                },
+              },
+            },
+            { $inc: { 'variants.$[v].heldCount': quantity } },
+            { new: true, arrayFilters: [{ 'v.label': variantLabel }] }
+          )
+          if (!updatedItem) {
+            throw new HoldFailure(
+              409,
+              `Not enough ${merchItem.name} (${variantLabel}) in stock. Please reduce the quantity.`
+            )
+          }
+        } else {
+          updatedItem = await MerchItem.findOneAndUpdate(
+            {
+              _id: merchItemId,
+              $expr: { $gte: [{ $subtract: ['$stock', '$heldCount'] }, quantity] },
+            },
+            { $inc: { heldCount: quantity } },
+            { new: true }
+          )
+          if (!updatedItem) {
+            throw new HoldFailure(
+              409,
+              `Not enough ${merchItem.name} in stock. Please reduce the quantity.`
+            )
+          }
+        }
+
+        heldItems.push({ merchItemId, variantLabel, quantity })
+
+        const unitPrice = merchItem.price
+        const lineSubtotal = unitPrice * quantity
+
+        orderItems.push({
+          merchItem: merchItem._id,
+          itemName: merchItem.name,
+          variantLabel,
+          unitPrice,
+          quantity,
+          subtotal: lineSubtotal,
+        })
+
+        feeLines.push({ unitPriceKobo: unitPrice, quantity })
+      }
+    } catch (holdError) {
+      if (!(holdError instanceof HoldFailure)) {
+        console.error('Merch checkout hold error:', holdError)
+      }
+      for (const held of heldItems) {
+        if (held.variantLabel) {
+          await MerchItem.updateOne(
+            { _id: held.merchItemId, 'variants.label': held.variantLabel },
+            { $inc: { 'variants.$.heldCount': -held.quantity } }
+          )
+        } else {
+          await MerchItem.findByIdAndUpdate(held.merchItemId, {
+            $inc: { heldCount: -held.quantity },
+          })
+        }
+      }
+
+      const status = holdError instanceof HoldFailure ? holdError.status : 500
+      const message =
+        holdError instanceof HoldFailure
+          ? holdError.message
+          : 'Could not reserve merch, please try again'
+      return res.status(status).json({ success: false, message })
+    }
+
+    const { ticketSubtotalKobo, platformFeeKobo, paystackFeeKobo, totalAmountKobo } =
+      feeService.calculateOrderTotals(feeLines, event.merchPlatformFeePerItem)
+
+    const order = await MerchOrder.create({
+      buyer: user._id,
+      event: event._id,
+      items: orderItems,
+      subtotal: ticketSubtotalKobo,
+      platformFee: platformFeeKobo,
+      paystackFee: paystackFeeKobo,
+      totalAmount: totalAmountKobo,
+      status: 'pending',
+      buyerSnapshot: {
+        fullName: user.fullName,
+        email: user.email,
+        phone: user.phone,
+      },
+      fulfillmentMode: resolvedMode,
+      shippingAddress: validatedShippingAddress,
+    })
+
+    res.status(201).json({
+      success: true,
+      message: 'Merch held successfully. Complete payment within 10 minutes.',
+      order,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   POST /api/merch-orders/:orderId/pay
+// @desc    Step 2 — initialize the Paystack transaction for a pending merch order.
+export const initiateMerchPayment: RequestHandler<{ orderId: string }> = async (req, res, next) => {
+  try {
+    const { orderId } = req.params
+    const order = await MerchOrder.findById(orderId)
+
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found' })
+    }
+
+    if (order.buyer.toString() !== req.user!._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to pay for this order',
+      })
+    }
+
+    if (order.status !== 'pending') {
+      return res.status(400).json({
+        success: false,
+        message: `This order is ${order.status} and cannot be paid for`,
+      })
+    }
+
+    if (new Date(order.expiresAt) < new Date()) {
+      return res.status(410).json({
+        success: false,
+        message: 'This order has expired. Please start checkout again.',
+      })
+    }
+
+    const event = await Event.findById(order.event)
+    if (!event) {
+      return res.status(404).json({
+        success: false,
+        message: 'The event for this order no longer exists',
+      })
+    }
+
+    const reference = `safwah_merch_${order._id}_${crypto.randomBytes(4).toString('hex')}`
+    const mainAccountChargeKobo = order.platformFee + order.paystackFee
+
+    const transaction = await paystackService.initializeTransaction({
+      email: order.buyerSnapshot.email,
+      amountKobo: order.totalAmount,
+      mainAccountChargeKobo,
+      subaccountCode: event.paystackSubaccountCode,
+      reference,
+      metadata: {
+        merchOrderId: order._id.toString(),
+        eventId: event._id.toString(),
+        eventTitle: event.title,
+      },
+    })
+
+    order.paystackReference = reference
+    await order.save()
+
+    res.status(200).json({
+      success: true,
+      message: 'Payment initialized. Redirect the buyer to authorizationUrl to complete payment.',
+      authorizationUrl: transaction.authorization_url,
+      reference,
+      accessCode: transaction.access_code,
+    })
+  } catch (error) {
+    const paystackMessage =
+      typeof error === 'object' && error !== null
+        ? (error as { response?: { data?: { message?: string } } }).response?.data?.message
+        : undefined
+
+    if (paystackMessage) {
+      return res.status(400).json({ success: false, message: paystackMessage })
+    }
+    next(error)
+  }
+}
+
+// Shared fulfillment logic — marks a merch order paid and converts held
+// stock into sold stock. Used by both the Paystack webhook and the
+// instant-verify endpoint.
+export const fulfillPaidMerchOrder = async (
+  order: MerchOrderDocument,
+  paystackData: { paidAt: string; transactionId: string }
+): Promise<{ success: boolean; message: string }> => {
+  order.status = 'paid'
+  order.paidAt = new Date(paystackData.paidAt)
+  order.paystackTransactionId = paystackData.transactionId
+  await order.save()
+
+  for (const item of order.items) {
+    if (item.variantLabel) {
+      await MerchItem.updateOne(
+        { _id: item.merchItem, 'variants.label': item.variantLabel },
+        {
+          $inc: {
+            'variants.$.heldCount': -item.quantity,
+            'variants.$.stock': -item.quantity,
+          },
+        }
+      )
+    } else {
+      await MerchItem.findByIdAndUpdate(item.merchItem, {
+        $inc: { heldCount: -item.quantity, stock: -item.quantity },
+      })
+    }
+  }
+
+  return { success: true, message: 'Merch order processed' }
+}
+
+// @route   POST /api/merch-orders/verify/:reference
+export const verifyMerchOrderPayment: RequestHandler<{ reference: string }> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const { reference } = req.params
+    const user = req.user!
+
+    const order = await MerchOrder.findOne({ paystackReference: reference })
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found' })
+    }
+
+    if (order.buyer.toString() !== user._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to view this order',
+      })
+    }
+
+    if (order.status === 'paid') {
+      return res.status(200).json({ success: true, status: 'paid', order })
+    }
+
+    if (order.status === 'failed' || order.status === 'cancelled' || order.status === 'refunded') {
+      return res.status(200).json({ success: true, status: order.status, order })
+    }
+
+    const verification = await paystackService.verifyTransaction(reference)
+
+    if (verification.status !== 'success') {
+      return res.status(200).json({ success: true, status: verification.status, order })
+    }
+
+    if (verification.amount !== order.totalAmount) {
+      console.error(
+        `Amount mismatch for merch order ${order._id}: expected ${order.totalAmount}, got ${verification.amount}`
+      )
+      order.status = 'failed'
+      await order.save()
+      return res.status(400).json({ success: false, message: 'Amount mismatch, order flagged as failed' })
+    }
+
+    const paidAt = typeof verification.paid_at === 'string' ? verification.paid_at : new Date().toISOString()
+    const transactionId = verification.id !== undefined ? String(verification.id) : ''
+
+    await fulfillPaidMerchOrder(order, { paidAt, transactionId })
+
+    res.status(200).json({ success: true, status: 'paid', order })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// Called from order.controller.ts's handleWebhook when a reference starts
+// with "safwah_merch_" — same pattern as the invitation-package webhook branch.
+export const handleMerchWebhook = async ({
+  reference,
+  status,
+  amount,
+  res,
+}: {
+  reference: string
+  status: string
+  amount: number
+  res: Response
+}): Promise<void> => {
+  try {
+    const order = await MerchOrder.findOne({ paystackReference: reference })
+
+    if (!order) {
+      console.warn(`Merch webhook received for unknown order reference: ${reference}`)
+      res.status(200).json({ success: true, message: 'Order not found, ignored' })
+      return
+    }
+
+    if (order.status === 'paid') {
+      res.status(200).json({ success: true, message: 'Order already processed' })
+      return
+    }
+
+    if (status !== 'success') {
+      order.status = 'failed'
+      await order.save()
+      res.status(200).json({ success: true, message: 'Payment was not successful' })
+      return
+    }
+
+    if (amount !== order.totalAmount) {
+      console.error(
+        `Amount mismatch for merch order ${order._id}: expected ${order.totalAmount}, got ${amount}`
+      )
+      order.status = 'failed'
+      await order.save()
+      res.status(200).json({ success: true, message: 'Amount mismatch, order flagged as failed' })
+      return
+    }
+
+    const result = await fulfillPaidMerchOrder(order, {
+      paidAt: new Date().toISOString(),
+      transactionId: '',
+    })
+    res.status(200).json(result)
+  } catch (error) {
+    console.error('Merch webhook processing error:', error)
+    res.status(200).json({ success: false, message: 'Internal error logged' })
+  }
+}
