@@ -9,6 +9,7 @@ import * as qrcodeService from '../services/qrcode.service'
 import * as emailService from '../services/email.service'
 import * as feeService from '../services/fee.service'
 import EventApplication from '../models/EventApplication'
+import { handleMerchWebhook } from './merchOrder.controller'
 import { env } from '../config/env'
 
 // Thrown inside the hold loop when a tier can't be reserved — carries the
@@ -565,8 +566,12 @@ export const handleWebhook: RequestHandler = async (req, res) => {
     // Route by reference prefix: "safwah_pkg_" = Invitation Event package
     // purchase (handled entirely separately, no Order/Ticket involved).
     // Everything else falls through to the regular ticket-order flow below.
-    if (reference.startsWith('safwah_pkg_')) {
-      return handleInvitationPackageWebhook({ reference, status, amount, metadata, res })
+        if (reference.startsWith('safwah_pkg_')) {
+      return handleInvitationPackageWebhook({reference, status, amount, metadata, res })
+    }
+
+    if (reference.startsWith('safwah_merch_')) {
+      return handleMerchWebhook({ reference, status, amount, res })
     }
 
     // Step 2 — find the matching order by reference
