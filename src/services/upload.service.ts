@@ -41,3 +41,22 @@ export const uploadTicketQr = async (ticketCode: string, dataUrl: string): Promi
   })
   return result.secure_url
 }
+
+/**
+ * Uploads an arbitrary binary file (e.g. a zip of bulk-issued ticket QR
+ * codes) to Cloudinary as a raw resource and returns its public URL.
+ */
+export const uploadRawFile = (buffer: Buffer, folder: string, filename: string): Promise<string> => {
+  return new Promise((resolve, reject) => {
+    const uploadStream = cloudinary.uploader.upload_stream(
+      { folder: `safwah/${folder}`, resource_type: 'raw', public_id: filename },
+      (error, result) => {
+        if (error || !result) {
+          return reject(error || new Error('Cloudinary upload failed with no result'))
+        }
+        resolve(result.secure_url)
+      }
+    )
+    uploadStream.end(buffer)
+  })
+}
