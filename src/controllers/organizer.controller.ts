@@ -1,6 +1,8 @@
 import type { RequestHandler } from 'express'
 import type { FilterQuery } from 'mongoose'
 import { csvCell } from './application.controller'
+import TicketBatch from '../models/TicketBatch'
+import { agenda } from '../services/agenda.service'
 import OrganizerProfile from '../models/OrganizerProfile'
 import User from '../models/User'
 import Event, { type IEvent } from '../models/Event'
@@ -644,6 +646,87 @@ export const exportEventAttendance: RequestHandler<{ eventId: string }> = async 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8')
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
     res.status(200).send(csv)
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   POST /api/organizers/events/:eventId/bulk-tickets
+// @desc    Organizer uploads a CSV of attendees (Name, Email, Phone) to
+//          bulk-generate tickets with no buyer account and no self-claim —
+//          the organizer distributes each QR code themselves (email/
+//          WhatsApp). Processing happens in a background job since 2,000+
+//          QR generations plus a zip build is too slow for one HTTP request;
+//          this just creates the TicketBatch record and schedules the job.
+export const uploadBulkTickets: RequestHandler<{ eventId: string }> = async (req, res, next) => {
+  try {
+    const { eventId } = req.params
+    const organizer = req.user!
+    const file = (req as unknown as { file?: Express.Multer.File }).file
+
+    if (!file) {
+      return res.status(400).json({ success: false, message: 'No CSV file uploaded' })
+    }
+
+    const event = await Event.findById(eventId)
+    if (!event) {
+      return res.status(404).json({ success: false, message: 'Event not found' })
+    }
+    if (event.organizer.toString() !== organizer._id.toString() && organizer.role !== 'admin') {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to issue bulk tickets for this event',
+      })
+    }
+
+    const csvText = file.buffer.toString('utf-8')
+
+    const batch = await TicketBatch.create({
+      event: event._id,
+      organizer: organizer._id,
+      status: 'processing',
+    })
+
+    await agenda.now('bulk-ticket-issuance', { batchId: batch._id.toString(), csvText })
+
+    res.status(202).json({
+      success: true,
+      message: 'Processing your attendee list — this may take a few minutes for large lists',
+      batchId: batch._id,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   GET /api/organizers/events/:eventId/bulk-tickets/:batchId
+// @desc    Poll a bulk-ticket batch's progress/result.
+export const getBulkTicketBatch: RequestHandler<{ eventId: string; batchId: string }> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const { eventId, batchId } = req.params
+    const organizer = req.user!
+
+    const event = await Event.findById(eventId)
+    if (!event) {
+      return res.status(404).json({ success: false, message: 'Event not found' })
+    }
+    if (event.organizer.toString() !== organizer._id.toString() && organizer.role !== 'admin') {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to view this batch',
+      })
+    }
+
+    const batch = await TicketBatch.findOne({ _id: batchId, event: eventId })
+    if (!batch) {
+      return res.status(404).json({ success: false, message: 'Batch not found' })
+    }
+
+    res.status(200).json({ success: true, batch })
   } catch (error) {
     next(error)
   }
