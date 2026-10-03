@@ -260,7 +260,7 @@ export const getTicketByCode: RequestHandler<{ ticketCode: string }> = async (re
       })
     }
 
-    const isBuyer = ticket.buyer.toString() === req.user!._id.toString()
+    const isBuyer = ticket.buyer !== null && ticket.buyer.toString() === req.user!._id.toString()
     const isAdmin = req.user!.role === 'admin'
 
     if (!isBuyer && !isAdmin) {

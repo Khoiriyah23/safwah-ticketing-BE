@@ -33,7 +33,7 @@ export interface ITicket {
   order: Types.ObjectId | null
   event: Types.ObjectId
   tier: Types.ObjectId | null
-  buyer: Types.ObjectId
+  buyer: Types.ObjectId | null
   ticketType: TicketType
   ticketCode: string // unique ticket identifier — used in QR code
   eventSnapshot: TicketEventSnapshot
@@ -76,7 +76,7 @@ const ticketSchema = new Schema<ITicket, TicketModel>(
     buyer: {
       type: Schema.Types.ObjectId,
       ref: 'User',
-      required: true,
+      required: false,
     },
 
     ticketType: {
