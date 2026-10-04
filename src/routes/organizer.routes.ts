@@ -12,6 +12,7 @@ import {
   exportEventAttendance,
   uploadBulkTickets,
   getBulkTicketBatch,
+  listBulkTicketBatches,
 } from '../controllers/organizer.controller'
 import {
   listEventMerchOrders,
@@ -44,6 +45,7 @@ router.get('/events/:eventId/attendance', protect, restrictTo('organizer', 'admi
 router.get('/events/:eventId/attendance/export', protect, restrictTo('organizer', 'admin'), exportEventAttendance)
 const bulkTicketUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024 } })
 router.post('/events/:eventId/bulk-tickets', protect, restrictTo('organizer', 'admin'), bulkTicketUpload.single('csv'), uploadBulkTickets)
+router.get('/events/:eventId/bulk-tickets', protect, restrictTo('organizer', 'admin'), listBulkTicketBatches)
 router.get('/events/:eventId/bulk-tickets/:batchId', protect, restrictTo('organizer', 'admin'), getBulkTicketBatch)
 router.get('/events/:eventId/merch-orders', protect, restrictTo('organizer', 'admin'), listEventMerchOrders)
 router.patch('/merch-orders/:orderId/fulfill', protect, restrictTo('organizer', 'admin'), updateMerchOrderFulfillment)
