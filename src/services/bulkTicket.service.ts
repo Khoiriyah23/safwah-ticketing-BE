@@ -6,6 +6,7 @@ import Event, { type EventDocument } from '../models/Event'
 import TicketBatch from '../models/TicketBatch'
 import * as qrcodeService from '../services/qrcode.service'
 import { uploadRawFile } from './upload.service'
+import { csvCell } from '../controllers/application.controller'
 
 interface ParsedRow {
   fullName: string
@@ -157,7 +158,7 @@ export async function processBulkTicketBatch(batchId: string, csvText: string): 
 
       manifestLines.push(
         [row.fullName, row.email, row.phone ?? '', ticket.ticketCode]
-          .map((v) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v))
+          .map(csvCell)
           .join(',')
       )
 
