@@ -684,6 +684,12 @@ export const uploadBulkTickets: RequestHandler<{ eventId: string }> = async (req
         message: 'Bulk ticket issuance is not enabled for this event',
       })
     }
+    if (event.status !== 'published') {
+      return res.status(403).json({
+        success: false,
+        message: 'Publish your event before issuing bulk tickets',
+      })
+    }
 
     const csvText = file.buffer.toString('utf-8')
 
@@ -700,6 +706,42 @@ export const uploadBulkTickets: RequestHandler<{ eventId: string }> = async (req
       message: 'Processing your attendee list — this may take a few minutes for large lists',
       batchId: batch._id,
     })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   GET /api/organizers/events/:eventId/bulk-tickets
+// @desc    List an event's bulk-ticket batches (newest first) so the
+//          organizer can re-download zips after leaving the page.
+export const listBulkTicketBatches: RequestHandler<{ eventId: string }> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const { eventId } = req.params
+    const organizer = req.user!
+
+    const event = await Event.findById(eventId)
+    if (!event) {
+      return res.status(404).json({ success: false, message: 'Event not found' })
+    }
+    if (event.organizer.toString() !== organizer._id.toString() && organizer.role !== 'admin') {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to view these batches',
+      })
+    }
+    if (!event.bulkTicketing) {
+      return res.status(403).json({
+        success: false,
+        message: 'Bulk ticket issuance is not enabled for this event',
+      })
+    }
+
+    const batches = await TicketBatch.find({ event: eventId }).sort({ createdAt: -1 }).limit(50)
+    res.status(200).json({ success: true, batches })
   } catch (error) {
     next(error)
   }

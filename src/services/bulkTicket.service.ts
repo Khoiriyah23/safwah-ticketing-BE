@@ -29,6 +29,12 @@ const HEADER_ALIASES: Record<string, keyof ParsedRow> = {
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
+// Technical ceiling per upload (protects the server, not a business rule —
+// the real limit is the organizer's purchased guest capacity).
+const MAX_ROWS_PER_BATCH = 5000
+// Persist progress every N tickets instead of after every single one.
+const PROGRESS_SAVE_EVERY = 25
+
 function normalizeHeader(h: string): string {
   return h.trim().toLowerCase()
 }
@@ -131,6 +137,11 @@ export async function processBulkTicketBatch(batchId: string, csvText: string): 
   const batch = await TicketBatch.findById(batchId)
   if (!batch) return
 
+  // Tracked so a failed batch can be rolled back completely: tickets
+  // deleted and reserved capacity released.
+  let reservedSlots = 0
+  const createdTicketIds: unknown[] = []
+
   try {
     const event = await Event.findById(batch.event)
     if (!event) throw new Error('Event not found')
@@ -140,6 +151,52 @@ export async function processBulkTicketBatch(batchId: string, csvText: string): 
     batch.skippedRows = skipped
     await batch.save()
 
+    if (rows.length === 0) {
+      throw new Error('No valid attendees found in the CSV — check the Name and Email columns')
+    }
+    if (rows.length > MAX_ROWS_PER_BATCH) {
+      throw new Error(
+        `This list has ${rows.length} valid attendees; the maximum per upload is ${MAX_ROWS_PER_BATCH}. Split it into smaller files.`
+      )
+    }
+
+    // Atomic capacity reservation — same philosophy as the RSVP claim:
+    // check and increment in ONE database operation, all-or-nothing.
+    const reserved = await Event.findOneAndUpdate(
+      {
+        _id: event._id,
+        $expr: {
+          $gte: [
+            {
+              $subtract: [
+                { $add: ['$invitation.totalCapacity', '$invitation.bufferCapacity'] },
+                '$invitation.claimedCount',
+              ],
+            },
+            rows.length,
+          ],
+        },
+      },
+      { $inc: { 'invitation.claimedCount': rows.length } },
+      { new: true }
+    )
+
+    if (!reserved) {
+      const fresh = await Event.findById(event._id)
+      const remaining = fresh
+        ? Math.max(
+            fresh.invitation.totalCapacity +
+              fresh.invitation.bufferCapacity -
+              fresh.invitation.claimedCount,
+            0
+          )
+        : 0
+      throw new Error(
+        `Not enough guest capacity: this list has ${rows.length} valid attendees but only ${remaining} slots remain. Buy a guest package to add more, then upload again.`
+      )
+    }
+    reservedSlots = rows.length
+
     const archive = new ZipArchive({ zlib: { level: 9 } })
     const chunks: Buffer[] = []
     archive.on('data', (chunk: Buffer) => chunks.push(chunk))
@@ -148,6 +205,7 @@ export async function processBulkTicketBatch(batchId: string, csvText: string): 
 
     for (const row of rows) {
       const ticket = await createBulkTicket(event, row)
+      createdTicketIds.push(ticket._id)
 
       // qrCodeUrl is a data: URL (base64 PNG) — strip the prefix to get
       // raw image bytes for the zip entry.
@@ -163,8 +221,9 @@ export async function processBulkTicketBatch(batchId: string, csvText: string): 
       )
 
       batch.ticketsCreated += 1
-      await batch.save()
+      if (batch.ticketsCreated % PROGRESS_SAVE_EVERY === 0) await batch.save()
     }
+    await batch.save()
 
     archive.append(manifestLines.join('\r\n'), { name: 'manifest.csv' })
 
@@ -185,7 +244,23 @@ export async function processBulkTicketBatch(batchId: string, csvText: string): 
     batch.zipUrl = zipUrl
     batch.status = 'completed'
     await batch.save()
-  } catch (error) {
+    } catch (error) {
+    // A failed batch must cost the organizer nothing: delete any tickets
+    // already created and release the reserved capacity.
+    try {
+      if (createdTicketIds.length > 0) {
+        await Ticket.deleteMany({ _id: { $in: createdTicketIds } })
+      }
+      if (reservedSlots > 0) {
+        await Event.updateOne(
+          { _id: batch.event },
+          { $inc: { 'invitation.claimedCount': -reservedSlots } }
+        )
+      }
+      batch.ticketsCreated = 0
+    } catch (rollbackError) {
+      console.error('Bulk ticket rollback failed:', rollbackError)
+    }
     batch.status = 'failed'
     batch.errorMessage = error instanceof Error ? error.message : 'Unknown error'
     await batch.save()
