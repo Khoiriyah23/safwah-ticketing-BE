@@ -167,11 +167,12 @@ export async function processBulkTicketBatch(batchId: string, csvText: string): 
 
     archive.append(manifestLines.join('\r\n'), { name: 'manifest.csv' })
 
-    await archive.finalize()
-    await new Promise<void>((resolve, reject) => {
+    const finalizePromise = new Promise<void>((resolve, reject) => {
       archive.on('end', () => resolve())
       archive.on('error', reject)
     })
+    await archive.finalize()
+    await finalizePromise
 
     const zipBuffer = Buffer.concat(chunks)
     const zipUrl = await uploadRawFile(
