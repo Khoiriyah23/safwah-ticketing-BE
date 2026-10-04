@@ -2,6 +2,7 @@ import Agenda from 'agenda'
 import { env } from '../config/env'
 import defineExpireOrdersJob from '../jobs/expireOrders.job'
 import defineNotifyTierSalesWindowJob from '../jobs/notifyTierSalesWindow.job'
+import defineBulkTicketIssuanceJob from '../jobs/bulkTicketIssuance.job'
 
 export const agenda = new Agenda({
   db: { address: env.mongoUri, collection: 'agendaJobs' },
@@ -11,6 +12,7 @@ export const agenda = new Agenda({
 // Register job definitions
 defineExpireOrdersJob(agenda)
 defineNotifyTierSalesWindowJob(agenda)
+defineBulkTicketIssuanceJob(agenda)
 
 export const startAgenda = async (): Promise<void> => {
   await agenda.start()

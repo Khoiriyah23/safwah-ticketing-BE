@@ -118,7 +118,7 @@ export const listApplications: RequestHandler<{ eventId: string }> = async (req,
 
 export function csvCell(value: string): string {
   const s = value ?? ''
-  return /[",\n]/.test(s) || /^\d+\/\d+$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+  return /[",\n]/.test(s) || /^\d+\/\d+$/.test(s) || /^0\d+$/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 
 // @route   GET /api/organizers/events/:eventId/applications/export

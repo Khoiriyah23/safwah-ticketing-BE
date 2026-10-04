@@ -443,8 +443,94 @@ export const verifyMerchOrderPayment: RequestHandler<{ reference: string }> = as
   }
 }
 
-// Called from order.controller.ts's handleWebhook when a reference starts
-// with "safwah_merch_" — same pattern as the invitation-package webhook branch.
+// @route   GET /api/organizers/events/:eventId/merch-orders
+// @desc    Organizer view — all paid merch orders for an event, for
+//          fulfillment (pickup scan / shipping) tracking.
+export const listEventMerchOrders: RequestHandler<{ eventId: string }> = async (req, res, next) => {
+  try {
+    const { eventId } = req.params
+    const event = await Event.findById(eventId)
+
+    if (!event) {
+      return res.status(404).json({ success: false, message: 'Event not found' })
+    }
+
+    if (event.organizer.toString() !== req.user!._id.toString() && req.user!.role !== 'admin') {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to view this event',
+      })
+    }
+
+    const orders = await MerchOrder.find({ event: eventId, status: 'paid' }).sort({ paidAt: -1 })
+
+    res.status(200).json({ success: true, orders })
+  } catch (err) {
+    next(err)
+  }
+}
+
+interface FulfillBody {
+  status?: 'fulfilled' | 'shipped' | 'delivered'
+  trackingNumber?: string
+}
+
+// @route   PATCH /api/organizers/merch-orders/:orderId/fulfill
+// @desc    Organizer marks a merch order picked up / shipped / delivered,
+//          optionally attaching a tracking number.
+export const updateMerchOrderFulfillment: RequestHandler<
+  { orderId: string },
+  unknown,
+  FulfillBody
+> = async (req, res, next) => {
+  try {
+    const { orderId } = req.params
+    const { status, trackingNumber } = req.body
+
+    if (!status || !['fulfilled', 'shipped', 'delivered'].includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: 'status must be fulfilled, shipped, or delivered',
+      })
+    }
+
+    const order = await MerchOrder.findById(orderId)
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Order not found' })
+    }
+
+    const event = await Event.findById(order.event)
+    if (!event) {
+      return res.status(404).json({ success: false, message: 'Event for this order no longer exists' })
+    }
+
+    if (event.organizer.toString() !== req.user!._id.toString() && req.user!.role !== 'admin') {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to update this order',
+      })
+    }
+
+    if (order.status !== 'paid') {
+      return res.status(400).json({
+        success: false,
+        message: 'Only paid orders can be marked fulfilled/shipped',
+      })
+    }
+
+    order.fulfillmentStatus = status
+    if (trackingNumber !== undefined) order.trackingNumber = trackingNumber
+    order.fulfilledAt = new Date()
+    order.fulfilledBy = req.user!._id
+    await order.save()
+
+    res.status(200).json({ success: true, order })
+  } catch (err) {
+    next(err)
+  }
+}
+
+// Called from order.controller.ts's handleWebhook when a reference starts// with "safwah_merch_" — same pattern as the invitation-package webhook branch.
 export const handleMerchWebhook = async ({
   reference,
   status,
