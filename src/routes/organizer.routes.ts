@@ -10,13 +10,20 @@ import {
   getEventAttendees,
   getEventAttendance,
   exportEventAttendance,
+  uploadBulkTickets,
+  getBulkTicketBatch,
 } from '../controllers/organizer.controller'
+import {
+  listEventMerchOrders,
+  updateMerchOrderFulfillment,
+} from '../controllers/merchOrder.controller'
 import {
   inviteScanner,
   listScanners,
   revokeScanner,
   getScanSummary,
 } from '../controllers/scanner.controller'
+import multer from 'multer'
 import { protect, restrictTo } from '../middleware/auth.middleware'
 import { listApplications, reviewApplication, resendApplicationNotification, exportApprovedApplications } from '../controllers/application.controller'
 
@@ -35,6 +42,11 @@ router.get('/events/:eventId/analytics', protect, restrictTo('organizer', 'admin
 router.get('/events/:eventId/attendees', protect, restrictTo('organizer', 'admin'), getEventAttendees)
 router.get('/events/:eventId/attendance', protect, restrictTo('organizer', 'admin'), getEventAttendance)
 router.get('/events/:eventId/attendance/export', protect, restrictTo('organizer', 'admin'), exportEventAttendance)
+const bulkTicketUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024 } })
+router.post('/events/:eventId/bulk-tickets', protect, restrictTo('organizer', 'admin'), bulkTicketUpload.single('csv'), uploadBulkTickets)
+router.get('/events/:eventId/bulk-tickets/:batchId', protect, restrictTo('organizer', 'admin'), getBulkTicketBatch)
+router.get('/events/:eventId/merch-orders', protect, restrictTo('organizer', 'admin'), listEventMerchOrders)
+router.patch('/merch-orders/:orderId/fulfill', protect, restrictTo('organizer', 'admin'), updateMerchOrderFulfillment)
 
 // Scanner management — organizer/admin only
 router.post('/events/:eventId/scanners', protect, restrictTo('organizer', 'admin'), inviteScanner)
