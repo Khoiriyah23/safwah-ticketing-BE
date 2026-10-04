@@ -31,7 +31,7 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 // Technical ceiling per upload (protects the server, not a business rule —
 // the real limit is the organizer's purchased guest capacity).
-const MAX_ROWS_PER_BATCH = 5000
+const MAX_ROWS_PER_BATCH = 3000
 // Persist progress every N tickets instead of after every single one.
 const PROGRESS_SAVE_EVERY = 25
 
@@ -121,6 +121,13 @@ async function createBulkTicket(event: EventDocument, row: ParsedRow) {
   await ticket.save()
 
   return ticket
+}
+
+// Excel ignores CSV quotes when guessing column types, so long digit strings
+// lose leading zeros / show as 8.02E+09. Wrapping as ="..." forces text in
+// Excel and Google Sheets. Used for the manifest's phone column only.
+function manifestPhoneCell(phone: string): string {
+  return /^\+?\d{6,}$/.test(phone) ? `"=""${phone}"""` : csvCell(phone)
 }
 
 // Sanitizes a name for safe use as a filename inside the zip.
@@ -215,9 +222,12 @@ export async function processBulkTicketBatch(batchId: string, csvText: string): 
       archive.append(imageBuffer, { name: filename })
 
       manifestLines.push(
-        [row.fullName, row.email, row.phone ?? '', ticket.ticketCode]
-          .map(csvCell)
-          .join(',')
+        [
+          csvCell(row.fullName),
+          csvCell(row.email),
+          manifestPhoneCell(row.phone ?? ''),
+          csvCell(ticket.ticketCode),
+        ].join(',')
       )
 
       batch.ticketsCreated += 1
