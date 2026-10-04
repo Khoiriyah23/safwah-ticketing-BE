@@ -19,6 +19,7 @@ interface CreateEventBody {
   eventType?: string
   checkInMode?: string
   checkInsPerDay?: number
+  bulkTicketing?: boolean
   applicationRequired?: boolean
   applicationForm?: { questions: ApplicationQuestion[] }
 }
@@ -42,6 +43,7 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
       eventType,
       checkInMode,
       checkInsPerDay,
+      bulkTicketing,
       applicationRequired,
       applicationForm,
     } = req.body
@@ -140,6 +142,7 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
       eventType: safeEventType,
       checkInMode: safeCheckInMode,
       checkInsPerDay: safeCheckInsPerDay,
+      bulkTicketing: safeEventType === 'invitation' && !!bulkTicketing,
       applicationRequired: !!applicationRequired,
       applicationForm: applicationRequired ? applicationForm : undefined,
       paystackSubaccountCode: organizerProfile.paystack.subaccountCode,
