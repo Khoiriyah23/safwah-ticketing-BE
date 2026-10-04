@@ -678,6 +678,12 @@ export const uploadBulkTickets: RequestHandler<{ eventId: string }> = async (req
         message: 'You do not have permission to issue bulk tickets for this event',
       })
     }
+    if (!event.bulkTicketing) {
+      return res.status(403).json({
+        success: false,
+        message: 'Bulk ticket issuance is not enabled for this event',
+      })
+    }
 
     const csvText = file.buffer.toString('utf-8')
 
@@ -718,6 +724,12 @@ export const getBulkTicketBatch: RequestHandler<{ eventId: string; batchId: stri
       return res.status(403).json({
         success: false,
         message: 'You do not have permission to view this batch',
+      })
+    }
+    if (!event.bulkTicketing) {
+      return res.status(403).json({
+        success: false,
+        message: 'Bulk ticket issuance is not enabled for this event',
       })
     }
 
