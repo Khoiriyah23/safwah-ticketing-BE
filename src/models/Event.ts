@@ -90,7 +90,10 @@ export interface IEvent {
   // applicationForm.questions) and be approved by the organizer before
   // they're allowed to claim/buy a ticket. Default false — purely
   // additive, no existing event's behavior changes.
-  applicationRequired: boolean
+    applicationRequired:boolean
+  // When true, the organizer issues tickets via CSV upload (bulk issuance)
+  // instead of attendees claiming/buying. Opt-in at creation. Default false.
+  bulkTicketing: boolean
   applicationForm: { questions: ApplicationQuestion[] }
   // Organizer-controlled switch that stops NEW applications (and new
   // purchases/claims on non-gated events) while the event stays published.
@@ -278,6 +281,11 @@ const eventSchema = new Schema<IEvent, EventModel>(
 
 
     applicationRequired: {
+      type: Boolean,
+      default: false,
+    },
+
+    bulkTicketing: {
       type: Boolean,
       default: false,
     },
