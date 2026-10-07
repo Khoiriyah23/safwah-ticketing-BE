@@ -415,6 +415,108 @@ export const sendApplicationReceivedEmail = async ({
   })
 }
 
+const escapeEmailText = (s: string): string =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+const merchEmailButton = (url: string, label: string): string =>
+  `<a href="${url}" style="display:inline-block; background:#0f1f3d; color:#fff; padding:12px 24px; border-radius:8px; text-decoration:none; font-size:14px;">${label}</a>`
+
+export const sendMerchOrderConfirmedEmail = async ({
+  buyer,
+  eventTitle,
+  items,
+  totalKobo,
+  fulfillmentMode,
+  pickupCode,
+  ordersUrl,
+}: {
+  buyer: { fullName: string; email: string }
+  eventTitle: string
+  items: { itemName: string; variantLabel?: string; quantity: number }[]
+  totalKobo: number
+  fulfillmentMode: 'pickup' | 'ship'
+  pickupCode: string
+  ordersUrl: string
+}) => {
+  const lines = items
+    .map(
+      (i) =>
+        `<li style="margin:4px 0;">${i.quantity}× ${escapeEmailText(i.itemName)}${i.variantLabel ? ` (${escapeEmailText(i.variantLabel)})` : ''}</li>`
+    )
+    .join('')
+  const next =
+    fulfillmentMode === 'pickup'
+      ? `<p style="font-size:14px; color:#666; margin:20px 0 6px;">Show this order code at the event to collect your items:</p>
+         <p style="font-size:28px; font-weight:bold; letter-spacing:4px; margin:0 0 20px; color:#0f1f3d;">${pickupCode}</p>`
+      : `<p style="font-size:14px; color:#666; margin:20px 0;">The organizer will ship your order. We'll email you the tracking details as soon as it's on its way.</p>`
+  const body = `
+    <p style="font-size:15px; color:#444;">Thanks — your merch order for <strong>${escapeEmailText(eventTitle)}</strong> is confirmed.</p>
+    <ul style="font-size:14px; color:#444; padding-left:18px;">${lines}</ul>
+    <p style="font-size:14px; color:#444; margin:12px 0 0;">Total paid: <strong>${formatNaira(totalKobo)}</strong></p>
+    ${next}
+    ${merchEmailButton(ordersUrl, 'View My Orders')}
+  `
+  return sendTransactionalEmail({
+    to: buyer.email,
+    subject: `Order confirmed — ${eventTitle}`,
+    html: renderOrganizerEmailShell(buyer.fullName, body),
+  })
+}
+
+export const sendMerchOrderShippedEmail = async ({
+  buyer,
+  eventTitle,
+  trackingNumber,
+  ordersUrl,
+}: {
+  buyer: { fullName: string; email: string }
+  eventTitle: string
+  trackingNumber: string | null
+  ordersUrl: string
+}) => {
+  const tracking = trackingNumber
+    ? `<p style="font-size:14px; color:#444; margin:16px 0;">Tracking number: <strong>${escapeEmailText(trackingNumber)}</strong></p>`
+    : `<p style="font-size:14px; color:#666; margin:16px 0;">The organizer didn't add a tracking number, but you can check your order status any time.</p>`
+  const body = `
+    <p style="font-size:15px; color:#444;">Good news — your merch order for <strong>${escapeEmailText(eventTitle)}</strong> is on its way.</p>
+    ${tracking}
+    ${merchEmailButton(ordersUrl, 'Track My Order')}
+  `
+  return sendTransactionalEmail({
+    to: buyer.email,
+    subject: `Your order has shipped — ${eventTitle}`,
+    html: renderOrganizerEmailShell(buyer.fullName, body),
+  })
+}
+
+export const sendMerchOrderCompletedEmail = async ({
+  buyer,
+  eventTitle,
+  fulfillmentMode,
+  ordersUrl,
+}: {
+  buyer: { fullName: string; email: string }
+  eventTitle: string
+  fulfillmentMode: 'pickup' | 'ship'
+  ordersUrl: string
+}) => {
+  const delivered = fulfillmentMode === 'ship'
+  const body = `
+    <p style="font-size:15px; color:#444;">${
+      delivered
+        ? `Your merch order for <strong>${escapeEmailText(eventTitle)}</strong> has been delivered.`
+        : `Your merch order for <strong>${escapeEmailText(eventTitle)}</strong> has been picked up.`
+    }</p>
+    <p style="font-size:14px; color:#666; margin:16px 0 20px;">Thank you for supporting the event. If something isn't right, reply to this email and we'll help.</p>
+    ${merchEmailButton(ordersUrl, 'View My Orders')}
+  `
+  return sendTransactionalEmail({
+    to: buyer.email,
+    subject: delivered ? `Your order was delivered — ${eventTitle}` : `Order picked up — ${eventTitle}`,
+    html: renderOrganizerEmailShell(buyer.fullName, body),
+  })
+}
+
 export const sendApplicationApprovedEmail = async ({
   applicant,
   event,

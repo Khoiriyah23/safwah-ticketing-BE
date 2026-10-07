@@ -5,6 +5,8 @@ import MerchItem from '../models/MerchItem'
 import Event from '../models/Event'
 import * as paystackService from '../services/paystack.service'
 import * as feeService from '../services/fee.service'
+import * as emailService from '../services/email.service'
+import { env } from '../config/env'
 
 // Thrown inside the hold loop when an item can't be reserved — carries the
 // HTTP status so the catch block can roll back and answer correctly.
@@ -361,10 +363,30 @@ export const fulfillPaidMerchOrder = async (
   order: MerchOrderDocument,
   paystackData: { paidAt: string; transactionId: string }
 ): Promise<{ success: boolean; message: string }> => {
+  // Atomic claim: the webhook and the verify endpoint can land within seconds
+  // of each other. Only the caller that flips the order to 'paid' converts
+  // held stock and sends the confirmation email; the other is a no-op.
+  const claimed = await MerchOrder.findOneAndUpdate(
+    { _id: order._id, status: { $ne: 'paid' } },
+    {
+      $set: {
+        status: 'paid',
+        paidAt: new Date(paystackData.paidAt),
+        paystackTransactionId: paystackData.transactionId,
+      },
+    },
+    { new: true }
+  )
+  if (!claimed) {
+    return { success: true, message: 'Order already processed' }
+  }
+  // If this order was already cancelled (hold released by the expiry job) and a
+  // late payment arrives, don't release the same hold twice.
+  const holdStillReserved = order.status === 'pending'
+  // Keep the in-memory document in sync for callers that use it afterwards.
   order.status = 'paid'
-  order.paidAt = new Date(paystackData.paidAt)
-  order.paystackTransactionId = paystackData.transactionId
-  await order.save()
+  order.paidAt = claimed.paidAt
+  order.paystackTransactionId = claimed.paystackTransactionId
 
   for (const item of order.items) {
     if (item.variantLabel) {
@@ -372,16 +394,42 @@ export const fulfillPaidMerchOrder = async (
         { _id: item.merchItem, 'variants.label': item.variantLabel },
         {
           $inc: {
-            'variants.$.heldCount': -item.quantity,
+            ...(holdStillReserved ? { 'variants.$.heldCount': -item.quantity } : {}),
             'variants.$.stock': -item.quantity,
           },
         }
       )
     } else {
       await MerchItem.findByIdAndUpdate(item.merchItem, {
-        $inc: { heldCount: -item.quantity, stock: -item.quantity },
+        $inc: {
+          ...(holdStillReserved ? { heldCount: -item.quantity } : {}),
+          stock: -item.quantity,
+        },
       })
     }
+  }
+
+  // Confirmation email — best-effort; never fail a successful payment over email.
+  try {
+    const buyerEmail = order.buyerSnapshot?.email
+    if (buyerEmail) {
+      const event = await Event.findById(order.event).select('title')
+      await emailService.sendMerchOrderConfirmedEmail({
+        buyer: { fullName: order.buyerSnapshot.fullName || 'there', email: buyerEmail },
+        eventTitle: event?.title ?? 'your event',
+        items: order.items.map((i) => ({
+          itemName: i.itemName,
+          variantLabel: i.variantLabel,
+          quantity: i.quantity,
+        })),
+        totalKobo: order.totalAmount,
+        fulfillmentMode: order.fulfillmentMode,
+        pickupCode: merchPickupCode(order._id),
+        ordersUrl: `${env.frontendUrl}/my-orders`,
+      })
+    }
+  } catch (emailError) {
+    console.error('Merch confirmation email failed:', emailError)
   }
 
   return { success: true, message: 'Merch order processed' }
@@ -470,6 +518,41 @@ export const listEventMerchOrders: RequestHandler<{ eventId: string }> = async (
   }
 }
 
+// Short code a pickup buyer shows at the event. Derived from the order id
+// (no extra field). The organizer merch-orders page computes it the same way.
+export const merchPickupCode = (id: unknown): string => String(id).slice(-6).toUpperCase()
+
+// @route   GET /api/merch-orders/mine
+// @desc    The logged-in buyer's paid merch orders, newest first.
+export const listMyMerchOrders: RequestHandler = async (req, res, next) => {
+  try {
+    const orders = await MerchOrder.find({ buyer: req.user!._id, status: 'paid' })
+      .sort({ paidAt: -1 })
+      .populate('event', 'title startDate venue')
+
+    res.status(200).json({
+      success: true,
+      orders: orders.map((o) => ({
+        _id: o._id,
+        event: o.event,
+        items: o.items,
+        totalAmount: o.totalAmount,
+        fulfillmentMode: o.fulfillmentMode,
+        fulfillmentStatus: o.fulfillmentStatus,
+        trackingNumber: o.trackingNumber,
+        shippingAddress: o.shippingAddress,
+        paidAt: o.paidAt,
+        shippedAt: o.shippedAt,
+        deliveredAt: o.deliveredAt,
+        fulfilledAt: o.fulfilledAt,
+        pickupCode: merchPickupCode(o._id),
+      })),
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
 interface FulfillBody {
   status?: 'fulfilled' | 'shipped' | 'delivered'
   trackingNumber?: string
@@ -518,11 +601,63 @@ export const updateMerchOrderFulfillment: RequestHandler<
       })
     }
 
+    // Repeating the same status is a no-op (also keeps future emails to one per change).
+    if (order.fulfillmentStatus === status) {
+      return res.status(200).json({ success: true, order })
+    }
+    if (status === 'fulfilled' && order.fulfillmentMode !== 'pickup') {
+      return res.status(400).json({
+        success: false,
+        message: 'Only pickup orders can be marked picked up',
+      })
+    }
+    if ((status === 'shipped' || status === 'delivered') && order.fulfillmentMode !== 'ship') {
+      return res.status(400).json({
+        success: false,
+        message: 'Only shipped orders can be marked shipped or delivered',
+      })
+    }
+    if (status === 'delivered' && order.fulfillmentStatus !== 'shipped') {
+      return res.status(400).json({
+        success: false,
+        message: 'Mark the order as shipped before marking it delivered',
+      })
+    }
+
+    const now = new Date()
     order.fulfillmentStatus = status
-    if (trackingNumber !== undefined) order.trackingNumber = trackingNumber
-    order.fulfilledAt = new Date()
+    if (trackingNumber !== undefined) order.trackingNumber = trackingNumber.trim() || null
+    if (status === 'shipped') order.shippedAt = now
+    if (status === 'delivered') order.deliveredAt = now
+    order.fulfilledAt = now
     order.fulfilledBy = req.user!._id
     await order.save()
+
+    // Tell the buyer — best-effort; never block the organizer's update on email.
+    try {
+      const buyerEmail = order.buyerSnapshot?.email
+      if (buyerEmail) {
+        const buyer = { fullName: order.buyerSnapshot.fullName || 'there', email: buyerEmail }
+        const ordersUrl = `${env.frontendUrl}/my-orders`
+        if (status === 'shipped') {
+          await emailService.sendMerchOrderShippedEmail({
+            buyer,
+            eventTitle: event.title,
+            trackingNumber: order.trackingNumber,
+            ordersUrl,
+          })
+        } else {
+          await emailService.sendMerchOrderCompletedEmail({
+            buyer,
+            eventTitle: event.title,
+            fulfillmentMode: order.fulfillmentMode,
+            ordersUrl,
+          })
+        }
+      }
+    } catch (emailError) {
+      console.error('Merch status email failed:', emailError)
+    }
 
     res.status(200).json({ success: true, order })
   } catch (err) {
