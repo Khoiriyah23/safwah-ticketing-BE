@@ -43,6 +43,8 @@ export interface IMerchOrder {
   trackingNumber: string | null
   fulfilledAt: Date | null
   fulfilledBy: Types.ObjectId | null // organizer/staff who marked it fulfilled/shipped
+  shippedAt: Date | null
+  deliveredAt: Date | null
   createdAt: Date
   updatedAt: Date
 }
@@ -168,6 +170,16 @@ const merchOrderSchema = new Schema<IMerchOrder, MerchOrderModel>(
     },
 
     fulfilledAt: {
+      type: Date,
+      default: null,
+    },
+
+    shippedAt: {
+      type: Date,
+      default: null,
+    },
+
+    deliveredAt: {
       type: Date,
       default: null,
     },
