@@ -45,6 +45,7 @@ export interface IMerchOrder {
   fulfilledBy: Types.ObjectId | null // organizer/staff who marked it fulfilled/shipped
   shippedAt: Date | null
   deliveredAt: Date | null
+  deliveryReminderSentAt: Date | null
   createdAt: Date
   updatedAt: Date
 }
@@ -175,6 +176,11 @@ const merchOrderSchema = new Schema<IMerchOrder, MerchOrderModel>(
     },
 
     shippedAt: {
+      type: Date,
+      default: null,
+    },
+
+    deliveryReminderSentAt: {
       type: Date,
       default: null,
     },
