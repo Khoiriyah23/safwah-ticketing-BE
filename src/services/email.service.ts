@@ -517,6 +517,30 @@ export const sendMerchOrderCompletedEmail = async ({
   })
 }
 
+export const sendMerchDeliveryReminderEmail = async ({
+  organizer,
+  eventTitle,
+  count,
+  ordersUrl,
+}: {
+  organizer: { fullName: string; email: string }
+  eventTitle: string
+  count: number
+  ordersUrl: string
+}) => {
+  const orders = count === 1 ? '1 merch order' : `${count} merch orders`
+  const body = `
+    <p style="font-size:15px; color:#444;">${orders} for <strong>${escapeEmailText(eventTitle)}</strong> ${count === 1 ? 'was' : 'were'} marked as shipped more than 7 days ago and ${count === 1 ? "isn't" : "aren't"} marked as delivered yet.</p>
+    <p style="font-size:14px; color:#666; margin:16px 0 20px;">If your buyers have received their items, please mark ${count === 1 ? 'it' : 'them'} as delivered so they see the final status. Buyers can also confirm receipt themselves from their My Orders page.</p>
+    ${merchEmailButton(ordersUrl, 'Open Merch Orders')}
+  `
+  return sendTransactionalEmail({
+    to: organizer.email,
+    subject: `Merch orders waiting to be marked delivered — ${eventTitle}`,
+    html: renderOrganizerEmailShell(organizer.fullName, body),
+  })
+}
+
 export const sendApplicationApprovedEmail = async ({
   applicant,
   event,
