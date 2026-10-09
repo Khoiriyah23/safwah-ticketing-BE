@@ -553,6 +553,58 @@ export const listMyMerchOrders: RequestHandler = async (req, res, next) => {
   }
 }
 
+// @route   PATCH /api/merch-orders/:orderId/received
+// @desc    The buyer confirms they received a shipped order. Only the order's
+//          own buyer can do this, and only while it is in the shipped state.
+export const markMerchOrderReceived: RequestHandler<{ orderId: string }> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const { orderId } = req.params
+    const user = req.user!
+    const now = new Date()
+
+    const updated = await MerchOrder.findOneAndUpdate(
+      {
+        _id: orderId,
+        buyer: user._id,
+        status: 'paid',
+        fulfillmentMode: 'ship',
+        fulfillmentStatus: 'shipped',
+      },
+      { $set: { fulfillmentStatus: 'delivered', deliveredAt: now, fulfilledAt: now } },
+      { new: true }
+    )
+
+    if (updated) {
+      return res.status(200).json({
+        success: true,
+        order: {
+          _id: updated._id,
+          fulfillmentStatus: updated.fulfillmentStatus,
+          deliveredAt: updated.deliveredAt,
+        },
+      })
+    }
+
+    const existing = await MerchOrder.findOne({ _id: orderId, buyer: user._id })
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Order not found' })
+    }
+    if (existing.fulfillmentStatus === 'delivered') {
+      return res.status(200).json({ success: true, message: 'Already marked as delivered' })
+    }
+    return res.status(400).json({
+      success: false,
+      message: 'This order can only be marked as received after it has shipped',
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
 interface FulfillBody {
   status?: 'fulfilled' | 'shipped' | 'delivered'
   trackingNumber?: string
