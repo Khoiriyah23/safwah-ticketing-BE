@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { getFreeTierSettings, updateFreeTierSettings } from '../controllers/freeTier.controller'
 import {
   getStats,
   getStatsTimeseries,
@@ -40,6 +41,8 @@ router.patch('/organizers/:id/approve', updateOrganizerApproval)
 router.get('/organizers/payouts', getOrganizerPayoutSummary)
 router.get('/organizers/:id/payouts', getOrganizerPayoutDetail)
 router.get('/transactions', getTransactions)
+router.get('/free-tier-settings', getFreeTierSettings)
+router.patch('/free-tier-settings', updateFreeTierSettings)
 router.get('/guest-packages', getGuestPackages)
 router.post('/guest-packages', createGuestPackage)
 router.patch('/guest-packages/:id', updateGuestPackage)
