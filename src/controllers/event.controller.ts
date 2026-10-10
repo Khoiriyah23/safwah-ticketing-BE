@@ -2,6 +2,12 @@ import type { RequestHandler } from 'express'
 import type { FilterQuery } from 'mongoose'
 import Event, { type EventVenue, type IEvent, type ApplicationQuestion } from '../models/Event'
 import OrganizerProfile from '../models/OrganizerProfile'
+import {
+  evaluateFreeTier,
+  reserveFreeEvent,
+  releaseFreeEvent,
+  type FreeTierDecision,
+} from '../services/freeTier.service'
 import TicketTier, { ALLOWED_GROUP_SIZES } from '../models/TicketTier'
 import * as emailService from '../services/email.service'
 import { generateUniqueEventSlug } from '../utils/slug'
@@ -392,11 +398,15 @@ export const publishEvent: RequestHandler<{ eventId: string }> = async (req, res
       })
     }
 
+    let freeTier: FreeTierDecision | null = null
+
     // Step 3 — readiness check before going live, branched by event type
     if (event.eventType === 'invitation') {
       // Invitation events don't use TicketTiers — they need a purchased
       // guest package instead (totalCapacity > 0)
-      if (!event.invitation || event.invitation.totalCapacity <= 0) {
+      const needsCapacity = !event.invitation || event.invitation.totalCapacity <= 0
+      if (needsCapacity) freeTier = await evaluateFreeTier(event)
+      if (needsCapacity && !freeTier?.eligible) {
         return res.status(400).json({
           success: false,
           message: 'Purchase a guest package before publishing this invitation event',
@@ -422,7 +432,29 @@ export const publishEvent: RequestHandler<{ eventId: string }> = async (req, res
       })
     }
 
+    // Free tier: use one of the organizer's free events and grant free guest capacity.
+    let freeSlotReserved = false
+    if (freeTier?.eligible && (event.invitation?.totalCapacity ?? 0) <= 0) {
+      const reserved = await reserveFreeEvent(req.user!._id, freeTier.limit)
+      if (!reserved) {
+        return res.status(400).json({
+          success: false,
+          message: `You've used all ${freeTier.limit} of your free events. Purchase a guest package to publish this event.`,
+        })
+      }
+      freeSlotReserved = true
+      event.invitation.totalCapacity = freeTier.guests
+    }
+
     event.status = 'published'
+    if (freeSlotReserved) {
+      try {
+        await event.save()
+      } catch (saveError) {
+        await releaseFreeEvent(req.user!._id)
+        throw saveError
+      }
+    }
     await event.save()
 
     res.status(200).json({
