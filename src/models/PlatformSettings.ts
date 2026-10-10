@@ -41,7 +41,7 @@ const platformSettingsSchema = new Schema<IPlatformSettings, PlatformSettingsMod
     // Guest capacity granted to each free event.
     freeGuestsPerEvent: {
       type: Number,
-      default: 100,
+      default: 300,
       min: 0,
     },
   },
