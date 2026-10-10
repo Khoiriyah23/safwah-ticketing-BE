@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { getMyFreeTier } from '../controllers/freeTier.controller'
 import {
   getBanks,
   resolveAccount,
@@ -46,6 +47,7 @@ router.get('/events/:eventId/attendance/export', protect, restrictTo('organizer'
 const bulkTicketUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024 } })
 router.post('/events/:eventId/bulk-tickets', protect, restrictTo('organizer', 'admin'), bulkTicketUpload.single('csv'), uploadBulkTickets)
 router.get('/events/:eventId/bulk-tickets', protect, restrictTo('organizer', 'admin'), listBulkTicketBatches)
+router.get('/free-tier', protect, restrictTo('organizer', 'admin'), getMyFreeTier)
 router.get('/events/:eventId/bulk-tickets/:batchId', protect, restrictTo('organizer', 'admin'), getBulkTicketBatch)
 router.get('/events/:eventId/merch-orders', protect, restrictTo('organizer', 'admin'), listEventMerchOrders)
 router.patch('/merch-orders/:orderId/fulfill', protect, restrictTo('organizer', 'admin'), updateMerchOrderFulfillment)

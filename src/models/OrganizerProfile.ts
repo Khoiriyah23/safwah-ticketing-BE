@@ -22,6 +22,7 @@ export interface IOrganizerProfile {
   paystack: OrganizerPaystackDetails
   totalEventsCreated: number
   totalTicketsSold: number
+  freeEventsUsed: number
   isApproved: boolean
   createdAt: Date
   updatedAt: Date
@@ -102,6 +103,13 @@ const organizerProfileSchema = new Schema<IOrganizerProfile, OrganizerProfileMod
 
     // Platform stats
     totalEventsCreated: {
+      type: Number,
+      default: 0,
+    },
+
+    // How many free-tier events this organizer has used. Kept on the profile
+    // (not counted from events) so deleting an event never refunds one.
+    freeEventsUsed: {
       type: Number,
       default: 0,
     },
