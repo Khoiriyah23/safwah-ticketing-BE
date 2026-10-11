@@ -18,6 +18,7 @@ import {
 import {
   listEventMerchOrders,
   updateMerchOrderFulfillment,
+  getMerchOrderSummary,
 } from '../controllers/merchOrder.controller'
 import {
   inviteScanner,
@@ -51,6 +52,7 @@ router.get('/free-tier', protect, restrictTo('organizer', 'admin'), getMyFreeTie
 router.get('/events/:eventId/bulk-tickets/:batchId', protect, restrictTo('organizer', 'admin'), getBulkTicketBatch)
 router.get('/events/:eventId/merch-orders', protect, restrictTo('organizer', 'admin'), listEventMerchOrders)
 router.patch('/merch-orders/:orderId/fulfill', protect, restrictTo('organizer', 'admin'), updateMerchOrderFulfillment)
+router.get('/merch-orders/summary', protect, restrictTo('organizer', 'admin'), getMerchOrderSummary)
 
 // Scanner management — organizer/admin only
 router.post('/events/:eventId/scanners', protect, restrictTo('organizer', 'admin'), inviteScanner)
