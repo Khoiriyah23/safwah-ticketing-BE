@@ -605,6 +605,36 @@ export const markMerchOrderReceived: RequestHandler<{ orderId: string }> = async
   }
 }
 
+// @route   GET /api/organizers/merch-orders/summary
+// @desc    For the organizer's dashboard: how many paid merch orders are still
+//          waiting for action (pickup or shipping), per event.
+export const getMerchOrderSummary: RequestHandler = async (req, res, next) => {
+  try {
+    const events = await Event.find({ organizer: req.user!._id }).select('_id')
+    if (events.length === 0) {
+      return res.status(200).json({ success: true, counts: {} })
+    }
+
+    const rows = await MerchOrder.aggregate<{ _id: unknown; count: number }>([
+      {
+        $match: {
+          event: { $in: events.map((e) => e._id) },
+          status: 'paid',
+          fulfillmentStatus: 'pending',
+        },
+      },
+      { $group: { _id: '$event', count: { $sum: 1 } } },
+    ])
+
+    const counts: Record<string, number> = {}
+    for (const row of rows) counts[String(row._id)] = row.count
+
+    res.status(200).json({ success: true, counts })
+  } catch (error) {
+    next(error)
+  }
+}
+
 interface FulfillBody {
   status?: 'fulfilled' | 'shipped' | 'delivered'
   trackingNumber?: string
