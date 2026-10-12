@@ -111,21 +111,33 @@ export const guestAccount: RequestHandler<unknown, unknown, GuestBody> = async (
     const existing = await User.findOne({ email: normalized })
 
     if (existing) {
-      // Same 60s cooldown as resend-verification so this can't spam an inbox
-      const lastSentAt = existing.emailVerificationExpires
-        ? existing.emailVerificationExpires.getTime() - DAY_MS
+      // Organizer/admin/scanner accounts sign in with their password, never a code
+      if (existing.role !== 'buyer') {
+        return res.status(200).json({
+          success: true,
+          requiresLogin: true,
+          message: 'Please log in to continue.',
+        })
+      }
+
+      // Same cooldown as send-code so this can't spam an inbox
+      const lastSentAt = existing.emailCodeExpires
+        ? existing.emailCodeExpires.getTime() - CODE_TTL_MS
         : 0
-      if (Date.now() - lastSentAt >= 60 * 1000) {
-        existing.emailVerificationToken = hashToken(rawToken)
-        existing.emailVerificationExpires = new Date(Date.now() + DAY_MS)
+      if (Date.now() - lastSentAt >= CODE_RESEND_MS) {
+        const code = crypto.randomInt(0, 1000000).toString().padStart(6, '0')
+        existing.emailCodeHash = hashCode(existing._id.toString(), code)
+        existing.emailCodeExpires = new Date(Date.now() + CODE_TTL_MS)
+        existing.emailCodeAttempts = 0
         await existing.save()
         emailService
-          .sendVerificationEmail({ user: existing, token: rawToken })
-          .catch((err) => console.error(`Failed to send continue link for ${existing._id}`, err))
+          .sendVerificationCodeEmail({ user: existing, code })
+          .catch((err) => console.error(`Failed to send login code for ${existing._id}`, err))
       }
       return res.status(200).json({
         success: true,
-        message: 'We sent a link to your email. Open it to continue.',
+        requiresCode: true,
+        message: 'We emailed you a 6-digit code.',
       })
     }
 
@@ -252,6 +264,78 @@ export const verifyCode: RequestHandler<unknown, unknown, VerifyCodeBody> = asyn
       return res.status(400).json({ success: false, message: "That code isn't right" })
     }
 
+    user.isVerified = true
+    user.emailCodeHash = undefined
+    user.emailCodeExpires = undefined
+    user.emailCodeAttempts = 0
+    user.emailVerificationToken = undefined
+    user.emailVerificationExpires = undefined
+    await user.save()
+
+    res.status(200).json(buildAuthResponse(user, signToken(user)))
+  } catch (error) {
+    next(error)
+  }
+}
+
+interface LoginCodeBody {
+  email?: string
+  code?: string
+}
+
+// @route   POST /api/auth/login-code
+// @desc    Signs a buyer in with the 6-digit code emailed by POST /api/auth/guest.
+//          Proving the mailbox also verifies the email. Buyer accounts only.
+export const loginWithCode: RequestHandler<unknown, unknown, LoginCodeBody> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const email = String(req.body.email ?? '').trim().toLowerCase()
+    const code = String(req.body.code ?? '').trim()
+
+    if (!email || !/^\d{6}$/.test(code)) {
+      return res.status(400).json({ success: false, message: 'Enter the 6-digit code' })
+    }
+
+    const rejected = () =>
+      res.status(400).json({ success: false, message: "That code isn't right or has expired" })
+
+    const user = await User.findOne({ email })
+    if (
+      !user ||
+      user.role !== 'buyer' ||
+      !user.emailCodeHash ||
+      !user.emailCodeExpires ||
+      user.emailCodeExpires.getTime() < Date.now()
+    ) {
+      return rejected()
+    }
+
+    // Spend an attempt atomically BEFORE comparing: at most 5 tries per code,
+    // however fast the guesses come in.
+    const gated = await User.findOneAndUpdate(
+      { _id: user._id, emailCodeAttempts: { $lt: CODE_MAX_ATTEMPTS } },
+      { $inc: { emailCodeAttempts: 1 } }
+    )
+    if (!gated) {
+      return res.status(429).json({
+        success: false,
+        message: 'Too many wrong attempts. Please request a new code',
+      })
+    }
+
+    const expected = Buffer.from(user.emailCodeHash)
+    const given = Buffer.from(hashCode(user._id.toString(), code))
+    const matches = expected.length === given.length && crypto.timingSafeEqual(expected, given)
+    if (!matches) return rejected()
+
+    // Mailbox proven. If this was a still-unverified guest account, retire any
+    // session opened earlier by someone who only typed the address.
+    if (user.isGuest && !user.isVerified) {
+      user.sessionsValidAfter = new Date()
+    }
     user.isVerified = true
     user.emailCodeHash = undefined
     user.emailCodeExpires = undefined
