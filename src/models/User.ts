@@ -12,6 +12,9 @@ export interface IUser {
   isVerified: boolean
    isGuest: boolean
   sessionsValidAfter?: Date
+  emailCodeHash?: string
+  emailCodeExpires?: Date
+  emailCodeAttempts?: number
   emailVerificationToken?: string
   emailVerificationExpires?: Date
   passwordResetToken?: string
@@ -77,6 +80,11 @@ const userSchema = new Schema<IUser, UserModel, IUserMethods>(
 
     // JWTs issued before this moment are rejected by `protect`
     sessionsValidAfter: Date,
+
+    // 6-digit code that confirms a buyer's email inside checkout
+    emailCodeHash: String,
+    emailCodeExpires: Date,
+    emailCodeAttempts: { type: Number, default: 0 },
 
     emailVerificationToken: String,
     emailVerificationExpires: Date,

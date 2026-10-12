@@ -79,6 +79,7 @@ interface GuestBody {
   fullName?: string
   email?: string
   phone?: string
+  sendLink?: boolean
 }
 
 // @route   POST /api/auth/guest
@@ -88,7 +89,7 @@ interface GuestBody {
 //          email: never returns a session, emails a one-time link instead.
 export const guestAccount: RequestHandler<unknown, unknown, GuestBody> = async (req, res, next) => {
   try {
-    const { fullName, email, phone } = req.body
+    const { fullName, email, phone, sendLink } = req.body
     if (!email) {
       return res.status(400).json({ success: false, message: 'Email is required' })
     }
@@ -139,11 +140,127 @@ export const guestAccount: RequestHandler<unknown, unknown, GuestBody> = async (
       emailVerificationExpires: new Date(Date.now() + DAY_MS),
     })
 
-    emailService
-      .sendVerificationEmail({ user, token: rawToken })
-      .catch((err) => console.error(`Failed to send verification email for guest ${user._id}`, err))
+    // The paid-ticket flow confirms the email with a 6-digit code instead
+    // (sendLink: false), so it doesn't also get a link email.
+    if (sendLink !== false) {
+      emailService
+        .sendVerificationEmail({ user, token: rawToken })
+        .catch((err) => console.error(`Failed to send verification email for guest ${user._id}`, err))
+    }
 
     res.status(201).json(buildAuthResponse(user, signToken(user)))
+  } catch (error) {
+    next(error)
+  }
+}
+
+const CODE_TTL_MS = 10 * 60 * 1000
+const CODE_RESEND_MS = 60 * 1000
+const CODE_MAX_ATTEMPTS = 5
+
+// Bound to the user id so a leaked hash can't be replayed across accounts
+const hashCode = (userId: string, code: string): string => hashToken(`${userId}:${code}`)
+
+// @route   POST /api/auth/send-code
+// @desc    Emails a 6-digit confirmation code to the logged-in, unverified user
+// Requires: protect middleware
+export const sendVerificationCode: RequestHandler = async (req, res, next) => {
+  try {
+    const user = req.user!
+
+    if (user.isVerified) {
+      return res.status(400).json({ success: false, message: 'Your email is already verified' })
+    }
+
+    // Cooldown: expiry is always send-time + TTL, so last send = expiry - TTL
+    if (user.emailCodeExpires) {
+      const lastSentAt = user.emailCodeExpires.getTime() - CODE_TTL_MS
+      const waitMs = CODE_RESEND_MS - (Date.now() - lastSentAt)
+      if (waitMs > 0) {
+        return res.status(429).json({
+          success: false,
+          message: `Please wait ${Math.ceil(waitMs / 1000)} seconds before requesting another code`,
+        })
+      }
+    }
+
+    const code = crypto.randomInt(0, 1000000).toString().padStart(6, '0')
+    user.emailCodeHash = hashCode(user._id.toString(), code)
+    user.emailCodeExpires = new Date(Date.now() + CODE_TTL_MS)
+    user.emailCodeAttempts = 0
+    await user.save()
+
+    emailService
+      .sendVerificationCodeEmail({ user, code })
+      .catch((err) => console.error(`Failed to send verification code for user ${user._id}`, err))
+
+    res.status(200).json({ success: true, message: 'Code sent' })
+  } catch (error) {
+    next(error)
+  }
+}
+
+interface VerifyCodeBody {
+  code?: string
+}
+
+// @route   POST /api/auth/verify-code
+// @desc    Confirms the 6-digit code, marks the email verified, returns a fresh session
+// Requires: protect middleware
+export const verifyCode: RequestHandler<unknown, unknown, VerifyCodeBody> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const user = req.user!
+    const code = String(req.body.code ?? '').trim()
+
+    if (!/^\d{6}$/.test(code)) {
+      return res.status(400).json({ success: false, message: 'Enter the 6-digit code' })
+    }
+
+    if (user.isVerified) {
+      return res.status(200).json(buildAuthResponse(user, signToken(user)))
+    }
+
+    if (!user.emailCodeHash || !user.emailCodeExpires || user.emailCodeExpires.getTime() < Date.now()) {
+      return res.status(400).json({
+        success: false,
+        message: 'This code has expired. Please request a new one',
+      })
+    }
+
+    // Spend an attempt atomically BEFORE comparing, so parallel guesses
+    // can't get past the limit: at most 5 tries per code, however fast.
+    const gated = await User.findOneAndUpdate(
+      { _id: user._id, emailCodeAttempts: { $lt: CODE_MAX_ATTEMPTS } },
+      { $inc: { emailCodeAttempts: 1 } }
+    )
+    if (!gated) {
+      return res.status(429).json({
+        success: false,
+        message: 'Too many wrong attempts. Please request a new code',
+      })
+    }
+
+    const expected = Buffer.from(user.emailCodeHash)
+    const given = Buffer.from(hashCode(user._id.toString(), code))
+    const matches = expected.length === given.length && crypto.timingSafeEqual(expected, given)
+
+    if (!matches) {
+      return res.status(400).json({ success: false, message: "That code isn't right" })
+    }
+
+    user.isVerified = true
+    user.emailCodeHash = undefined
+    user.emailCodeExpires = undefined
+    user.emailCodeAttempts = 0
+    user.emailVerificationToken = undefined
+    user.emailVerificationExpires = undefined
+    await user.save()
+
+    res.status(200).json(buildAuthResponse(user, signToken(user)))
   } catch (error) {
     next(error)
   }
