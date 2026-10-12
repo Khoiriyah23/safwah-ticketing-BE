@@ -30,6 +30,17 @@ export const protect: RequestHandler = async (req, res, next) => {
       })
     }
 
+    // Sessions opened before the mailbox owner claimed the account are dead
+    if (
+      user.sessionsValidAfter &&
+      (decoded.iat ?? 0) < Math.floor(user.sessionsValidAfter.getTime() / 1000)
+    ) {
+      return res.status(401).json({
+        success: false,
+        message: 'Session expired, please log in again',
+      })
+    }
+
     req.user = user
     next()
   } catch (error) {
@@ -68,7 +79,11 @@ export const optionalAuth: RequestHandler = async (req, _res, next) => {
     const decoded = jwt.verify(token, env.jwtSecret) as AuthTokenPayload
     const user = await User.findById(decoded.id)
 
-    if (user) {
+    const validAfter = user?.sessionsValidAfter
+    const stale =
+      !!validAfter && (decoded.iat ?? 0) < Math.floor(validAfter.getTime() / 1000)
+
+    if (user && !stale) {
       req.user = user
     }
 

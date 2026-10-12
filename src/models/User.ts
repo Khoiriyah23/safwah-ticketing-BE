@@ -10,6 +10,8 @@ export interface IUser {
   phone?: string
   role: UserRole
   isVerified: boolean
+   isGuest: boolean
+  sessionsValidAfter?: Date
   emailVerificationToken?: string
   emailVerificationExpires?: Date
   passwordResetToken?: string
@@ -65,6 +67,16 @@ const userSchema = new Schema<IUser, UserModel, IUserMethods>(
       type: Boolean,
       default: false,
     },
+
+    // true while the account was auto-created at checkout/claim and the
+    // owner hasn't set their own password yet
+    isGuest: {
+      type: Boolean,
+      default: false,
+    },
+
+    // JWTs issued before this moment are rejected by `protect`
+    sessionsValidAfter: Date,
 
     emailVerificationToken: String,
     emailVerificationExpires: Date,
