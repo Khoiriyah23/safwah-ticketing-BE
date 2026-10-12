@@ -12,7 +12,7 @@ const router = Router()
 
 router.post('/', protect, restrictTo('organizer', 'admin'), createMerchItem)
 router.get('/', protect, restrictTo('organizer', 'admin'), listMerchItems)
-router.get('/event/:eventId', protect, listMerchForEvent)
+router.get('/event/:eventId', listMerchForEvent)
 router.patch('/:itemId', protect, restrictTo('organizer', 'admin'), updateMerchItem)
 router.delete('/:itemId', protect, restrictTo('organizer', 'admin'), deleteMerchItem)
 
