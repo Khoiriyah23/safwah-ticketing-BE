@@ -266,6 +266,44 @@ export const verifyCode: RequestHandler<unknown, unknown, VerifyCodeBody> = asyn
   }
 }
 
+interface CreatePasswordBody {
+  password?: string
+}
+
+// @route   POST /api/auth/create-password
+// @desc    Lets a VERIFIED guest account add a password so they can log in later.
+//          Verified-only on purpose: anyone can open a guest session with any
+//          email, so an unverified session must never set that email's password.
+// Requires: protect middleware
+export const createPassword: RequestHandler<unknown, unknown, CreatePasswordBody> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const user = req.user!
+    const { password } = req.body
+
+    if (!user.isVerified) {
+      return res.status(403).json({ success: false, message: 'Verify your email first' })
+    }
+    if (!user.isGuest) {
+      return res.status(400).json({ success: false, message: 'This account already has a password' })
+    }
+    if (!password || password.length < 8) {
+      return res.status(400).json({ success: false, message: 'Password must be at least 8 characters' })
+    }
+
+    user.password = password
+    user.isGuest = false
+    await user.save()
+
+    res.status(200).json(buildAuthResponse(user, signToken(user)))
+  } catch (error) {
+    next(error)
+  }
+}
+
 interface SetPasswordBody {
   token?: string
   password?: string
