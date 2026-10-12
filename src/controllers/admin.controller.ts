@@ -55,6 +55,10 @@ export const getStats: RequestHandler = async (_req, res, next) => {
   }
 }
 
+// Treat the admin's search text literally. Without this, regex characters
+// (the "+" in plus-addresses, "(", "[") change the match or throw an error.
+const escapeRegex = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
 interface AdminListQuery {
   page?: string
   limit?: string
@@ -78,13 +82,13 @@ export const getUsers: RequestHandler<unknown, unknown, unknown, AdminListQuery>
     if (role) filter.role = role
     if (search) {
       filter.$or = [
-        { fullName: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
+        { fullName: { $regex: escapeRegex(search), $options: 'i' } },
+        { email: { $regex: escapeRegex(search), $options: 'i' } },
       ]
     }
 
     const pageNum = Number(page) || 1
-    const limitNum = Number(limit) || 20
+       const limitNum = Math.min(Number(limit) || 20, 100)
 
     const total = await User.countDocuments(filter)
     const users = await User.find(filter)
