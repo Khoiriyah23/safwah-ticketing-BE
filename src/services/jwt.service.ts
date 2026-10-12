@@ -6,6 +6,7 @@ import type { UserDocument, UserRole } from '../models/User'
 export interface AuthTokenPayload {
   id: string
   role: UserRole
+  iat?: number // added by jsonwebtoken when signing, read-only here
 }
 
 // Signs a token containing the user's ID and role
@@ -29,6 +30,7 @@ export const buildAuthResponse = (user: UserDocument, token: string) => {
       phone: user.phone,
       role: user.role,
       isVerified: user.isVerified,
+      isGuest: user.isGuest,
       avatar: user.avatar,
     },
   }
