@@ -605,6 +605,25 @@ export const sendVerificationEmail = async ({
 }
 
 
+export const sendVerificationCodeEmail = async ({
+  user,
+  code,
+}: {
+  user: { fullName: string; email: string }
+  code: string
+}) => {
+  const body = `
+    <p style="font-size:15px; color:#444;">Your Safwah Ticketing confirmation code is:</p>
+    <p style="font-size:32px; font-weight:700; letter-spacing:8px; color:#0f1f3d; margin:16px 0;">${code}</p>
+    <p style="font-size:12px; color:#999; margin-top:20px;">This code expires in 10 minutes. If you didn't request it, you can ignore this email.</p>
+  `
+  return sendTransactionalEmail({
+    to: user.email,
+    subject: `${code} is your Safwah Ticketing code`,
+    html: renderOrganizerEmailShell(user.fullName, body),
+  })
+}
+
 export const sendPasswordResetEmail = async ({
   user,
   token,

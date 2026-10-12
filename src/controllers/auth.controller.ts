@@ -3,6 +3,7 @@ import User from '../models/User'
 import crypto from 'crypto'
 import { signToken, buildAuthResponse } from '../services/jwt.service'
 import * as emailService from '../services/email.service'
+import { checkEmail } from '../utils/emailCheck'
 
 const hashToken = (raw: string): string => crypto.createHash('sha256').update(raw).digest('hex')
 
@@ -74,6 +75,197 @@ export const register: RequestHandler<unknown, unknown, RegisterBody> = async (r
   }
 }
 
+interface GuestBody {
+  fullName?: string
+  email?: string
+  phone?: string
+  sendLink?: boolean
+}
+
+// @route   POST /api/auth/guest
+// @desc    Frictionless first-time buyer/claimant — email only. New email:
+//          creates a guest account (random password, isGuest) and returns a
+//          session so checkout/claim continue with no signup page. Existing
+//          email: never returns a session, emails a one-time link instead.
+export const guestAccount: RequestHandler<unknown, unknown, GuestBody> = async (req, res, next) => {
+  try {
+    const { fullName, email, phone, sendLink } = req.body
+    if (!email) {
+      return res.status(400).json({ success: false, message: 'Email is required' })
+    }
+
+    const check = await checkEmail(email)
+    if (!check.ok) {
+      return res.status(400).json({
+        success: false,
+        message:
+          check.reason === 'disposable'
+            ? 'Please use a permanent email address, your ticket will be sent there'
+            : "That email address doesn't look right. Please check it and try again",
+      })
+    }
+
+    const normalized = email.trim().toLowerCase()
+    const DAY_MS = 24 * 60 * 60 * 1000
+    const rawToken = crypto.randomBytes(32).toString('hex')
+    const existing = await User.findOne({ email: normalized })
+
+    if (existing) {
+      // Same 60s cooldown as resend-verification so this can't spam an inbox
+      const lastSentAt = existing.emailVerificationExpires
+        ? existing.emailVerificationExpires.getTime() - DAY_MS
+        : 0
+      if (Date.now() - lastSentAt >= 60 * 1000) {
+        existing.emailVerificationToken = hashToken(rawToken)
+        existing.emailVerificationExpires = new Date(Date.now() + DAY_MS)
+        await existing.save()
+        emailService
+          .sendVerificationEmail({ user: existing, token: rawToken })
+          .catch((err) => console.error(`Failed to send continue link for ${existing._id}`, err))
+      }
+      return res.status(200).json({
+        success: true,
+        message: 'We sent a link to your email. Open it to continue.',
+      })
+    }
+
+    const user = await User.create({
+      fullName: fullName?.trim() || normalized.split('@')[0],
+      email: normalized,
+      password: crypto.randomBytes(32).toString('hex'),
+      phone,
+      role: 'buyer',
+      isGuest: true,
+      emailVerificationToken: hashToken(rawToken),
+      emailVerificationExpires: new Date(Date.now() + DAY_MS),
+    })
+
+    // The paid-ticket flow confirms the email with a 6-digit code instead
+    // (sendLink: false), so it doesn't also get a link email.
+    if (sendLink !== false) {
+      emailService
+        .sendVerificationEmail({ user, token: rawToken })
+        .catch((err) => console.error(`Failed to send verification email for guest ${user._id}`, err))
+    }
+
+    res.status(201).json(buildAuthResponse(user, signToken(user)))
+  } catch (error) {
+    next(error)
+  }
+}
+
+const CODE_TTL_MS = 10 * 60 * 1000
+const CODE_RESEND_MS = 60 * 1000
+const CODE_MAX_ATTEMPTS = 5
+
+// Bound to the user id so a leaked hash can't be replayed across accounts
+const hashCode = (userId: string, code: string): string => hashToken(`${userId}:${code}`)
+
+// @route   POST /api/auth/send-code
+// @desc    Emails a 6-digit confirmation code to the logged-in, unverified user
+// Requires: protect middleware
+export const sendVerificationCode: RequestHandler = async (req, res, next) => {
+  try {
+    const user = req.user!
+
+    if (user.isVerified) {
+      return res.status(400).json({ success: false, message: 'Your email is already verified' })
+    }
+
+    // Cooldown: expiry is always send-time + TTL, so last send = expiry - TTL
+    if (user.emailCodeExpires) {
+      const lastSentAt = user.emailCodeExpires.getTime() - CODE_TTL_MS
+      const waitMs = CODE_RESEND_MS - (Date.now() - lastSentAt)
+      if (waitMs > 0) {
+        return res.status(429).json({
+          success: false,
+          message: `Please wait ${Math.ceil(waitMs / 1000)} seconds before requesting another code`,
+        })
+      }
+    }
+
+    const code = crypto.randomInt(0, 1000000).toString().padStart(6, '0')
+    user.emailCodeHash = hashCode(user._id.toString(), code)
+    user.emailCodeExpires = new Date(Date.now() + CODE_TTL_MS)
+    user.emailCodeAttempts = 0
+    await user.save()
+
+    emailService
+      .sendVerificationCodeEmail({ user, code })
+      .catch((err) => console.error(`Failed to send verification code for user ${user._id}`, err))
+
+    res.status(200).json({ success: true, message: 'Code sent' })
+  } catch (error) {
+    next(error)
+  }
+}
+
+interface VerifyCodeBody {
+  code?: string
+}
+
+// @route   POST /api/auth/verify-code
+// @desc    Confirms the 6-digit code, marks the email verified, returns a fresh session
+// Requires: protect middleware
+export const verifyCode: RequestHandler<unknown, unknown, VerifyCodeBody> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const user = req.user!
+    const code = String(req.body.code ?? '').trim()
+
+    if (!/^\d{6}$/.test(code)) {
+      return res.status(400).json({ success: false, message: 'Enter the 6-digit code' })
+    }
+
+    if (user.isVerified) {
+      return res.status(200).json(buildAuthResponse(user, signToken(user)))
+    }
+
+    if (!user.emailCodeHash || !user.emailCodeExpires || user.emailCodeExpires.getTime() < Date.now()) {
+      return res.status(400).json({
+        success: false,
+        message: 'This code has expired. Please request a new one',
+      })
+    }
+
+    // Spend an attempt atomically BEFORE comparing, so parallel guesses
+    // can't get past the limit: at most 5 tries per code, however fast.
+    const gated = await User.findOneAndUpdate(
+      { _id: user._id, emailCodeAttempts: { $lt: CODE_MAX_ATTEMPTS } },
+      { $inc: { emailCodeAttempts: 1 } }
+    )
+    if (!gated) {
+      return res.status(429).json({
+        success: false,
+        message: 'Too many wrong attempts. Please request a new code',
+      })
+    }
+
+    const expected = Buffer.from(user.emailCodeHash)
+    const given = Buffer.from(hashCode(user._id.toString(), code))
+    const matches = expected.length === given.length && crypto.timingSafeEqual(expected, given)
+
+    if (!matches) {
+      return res.status(400).json({ success: false, message: "That code isn't right" })
+    }
+
+    user.isVerified = true
+    user.emailCodeHash = undefined
+    user.emailCodeExpires = undefined
+    user.emailCodeAttempts = 0
+    user.emailVerificationToken = undefined
+    user.emailVerificationExpires = undefined
+    await user.save()
+
+    res.status(200).json(buildAuthResponse(user, signToken(user)))
+  } catch (error) {
+    next(error)
+  }
+}
+
 interface SetPasswordBody {
   token?: string
   password?: string
@@ -121,6 +313,8 @@ export const setPassword: RequestHandler<unknown, unknown, SetPasswordBody> = as
     user.passwordResetToken = undefined
     user.passwordResetExpires = undefined
     user.isVerified = true
+    user.isGuest = false
+    user.sessionsValidAfter = new Date()
     await user.save()
 
     const jwtToken = signToken(user)
@@ -203,12 +397,22 @@ export const verifyEmail: RequestHandler<unknown, unknown, VerifyEmailBody> = as
       })
     }
 
+    // First time a guest account's mailbox is proven: kill any session that
+    // was opened with this email before the real owner confirmed it.
+    if (user.isGuest && !user.isVerified) {
+      user.sessionsValidAfter = new Date()
+    }
     user.isVerified = true
     user.emailVerificationToken = undefined
     user.emailVerificationExpires = undefined
     await user.save()
 
-    res.status(200).json({ success: true, message: 'Email verified successfully' })
+    // The link proves mailbox ownership, so it doubles as a login. This is
+    // how guest accounts get a fresh session on any device.
+    res.status(200).json({
+      ...buildAuthResponse(user, signToken(user)),
+      message: 'Email verified successfully',
+    })  
   } catch (error) {
     next(error)
   }
@@ -312,6 +516,7 @@ export const getMe: RequestHandler = async (req, res, next) => {
         phone: user.phone,
         role: user.role,
         isVerified: user.isVerified,
+        isGuest: user.isGuest,
         avatar: user.avatar,
       },
     })
