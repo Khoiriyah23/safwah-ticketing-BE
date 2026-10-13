@@ -95,7 +95,7 @@ export const updateMerchItem: RequestHandler<{ itemId: string }, unknown, MerchI
   try {
     const item = await MerchItem.findById(req.params.itemId)
     if (!item) {
-      return res.status(404).json({ success: false, message: 'Merch item not found' })
+      return res.status(404).json({ success: false, message: 'Product not found' })
     }
     if (item.organizer.toString() !== req.user!._id.toString()) {
       return res.status(403).json({ success: false, message: 'You do not own this item' })
@@ -155,7 +155,7 @@ export const listMerchForEvent: RequestHandler<{ eventId: string }> = async (req
     const event = await (isObjectId ? Event.findById(eventId) : Event.findOne({ slug: eventId }))
 
     if (!event || !event.merchEnabled) {
-      return res.status(404).json({ success: false, message: 'Merch is not available for this event' })
+      return res.status(404).json({ success: false, message: 'The shop is not available for this event' })
     }
 
     const items = await MerchItem.find({
@@ -181,7 +181,7 @@ export const deleteMerchItem: RequestHandler<{ itemId: string }> = async (req, r
   try {
     const item = await MerchItem.findById(req.params.itemId)
     if (!item) {
-      return res.status(404).json({ success: false, message: 'Merch item not found' })
+      return res.status(404).json({ success: false, message: 'Product not found' })
     }
     if (item.organizer.toString() !== req.user!._id.toString()) {
       return res.status(403).json({ success: false, message: 'You do not own this item' })
@@ -189,7 +189,7 @@ export const deleteMerchItem: RequestHandler<{ itemId: string }> = async (req, r
 
     item.isActive = false
     await item.save()
-    return res.status(200).json({ success: true, message: 'Merch item retired' })
+    return res.status(200).json({ success: true, message: 'Product retired' })
   } catch (err) {
     next(err)
   }

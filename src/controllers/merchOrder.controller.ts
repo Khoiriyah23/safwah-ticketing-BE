@@ -57,7 +57,7 @@ export const checkoutMerch: RequestHandler<unknown, unknown, CheckoutBody> = asy
     if (!user.isVerified) {
       return res.status(403).json({
         success: false,
-        message: 'Please verify your email address before purchasing merch',
+        message: 'Please verify your email address before shopping',
       })
     }
 
@@ -85,7 +85,7 @@ export const checkoutMerch: RequestHandler<unknown, unknown, CheckoutBody> = asy
     if (!event.merchEnabled) {
       return res.status(400).json({
         success: false,
-        message: 'Merch is not available for this event',
+        message: 'The shop is not available for this event',
       })
     }
 
@@ -136,7 +136,7 @@ export const checkoutMerch: RequestHandler<unknown, unknown, CheckoutBody> = asy
         const merchItem = await MerchItem.findById(merchItemId)
 
         if (!merchItem) {
-          throw new HoldFailure(404, 'Merch item not found')
+          throw new HoldFailure(404, 'Product not found')
         }
 
         if (!merchItem.isActive) {
@@ -242,7 +242,7 @@ export const checkoutMerch: RequestHandler<unknown, unknown, CheckoutBody> = asy
       const message =
         holdError instanceof HoldFailure
           ? holdError.message
-          : 'Could not reserve merch, please try again'
+          : 'Could not reserve your items, please try again'
       return res.status(status).json({ success: false, message })
     }
 
@@ -269,7 +269,7 @@ export const checkoutMerch: RequestHandler<unknown, unknown, CheckoutBody> = asy
 
     res.status(201).json({
       success: true,
-      message: 'Merch held successfully. Complete payment within 10 minutes.',
+      message: 'Your order is held. Complete payment within 10 minutes.',
       order,
     })
   } catch (error) {
@@ -432,7 +432,7 @@ export const fulfillPaidMerchOrder = async (
     console.error('Merch confirmation email failed:', emailError)
   }
 
-  return { success: true, message: 'Merch order processed' }
+  return { success: true, message: 'Order processed' }
 }
 
 // @route   POST /api/merch-orders/verify/:reference
