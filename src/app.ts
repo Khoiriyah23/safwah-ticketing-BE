@@ -4,6 +4,7 @@ import helmet from 'helmet'
 import morgan from 'morgan'
 import compression from 'compression'
 import rateLimit from 'express-rate-limit'
+import { clientIp, ipLimiter, emailLimiter } from './middleware/rateLimit.middleware'
 
 import { isDevelopment } from './config/env'
 import apiRouter from './routes'
@@ -57,6 +58,7 @@ if (isDevelopment) {
 const generalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 200, // 200 requests per IP per window
+  keyGenerator: clientIp,
   standardHeaders: true,
   legacyHeaders: false,
 })
@@ -66,6 +68,7 @@ app.use('/api', generalLimiter)
 // this is what protects us from traffic spikes hammering the buy endpoint
 const purchaseLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minute
+  keyGenerator: clientIp,
   max: 10, // max 10 purchase attempts per IP per minute
   message: {
     success: false,
@@ -84,15 +87,71 @@ const authEmailMessage = (what: string) => ({
 
 app.use(
   '/api/auth/register',
-  rateLimit({ windowMs: 60 * 60 * 1000, max: 80, message: authEmailMessage('signup'), standardHeaders: true, legacyHeaders: false })
+  rateLimit({ windowMs: 60 * 60 * 1000, max: 80, keyGenerator: clientIp, message: authEmailMessage('signup'), standardHeaders: true, legacyHeaders: false })
 )
 app.use(
   '/api/auth/forgot-password',
-  rateLimit({ windowMs: 60 * 60 * 1000, max: 10, message: authEmailMessage('password reset'), standardHeaders: true, legacyHeaders: false })
+  rateLimit({ windowMs: 60 * 60 * 1000, max: 10, keyGenerator: clientIp, message: authEmailMessage('password reset'), standardHeaders: true, legacyHeaders: false })
 )
 app.use(
   '/api/auth/login',
-  rateLimit({ windowMs: 15 * 60 * 1000, max: 60, message: authEmailMessage('login'), standardHeaders: true, legacyHeaders: false })
+  rateLimit({ windowMs: 15 * 60 * 1000, max: 60, keyGenerator: clientIp, message: authEmailMessage('login'), standardHeaders: true, legacyHeaders: false })
+)
+
+// Guest checkout and code sign-in. Two layers: a generous per-IP cap (many real
+// people share one mobile address) plus a strict per-email cap so one person's
+// inbox can't be hammered from many IPs. Each 6-digit code is also limited to
+// 5 guesses inside the controller itself.
+app.use(
+  '/api/auth/guest',
+  ipLimiter({
+    windowMs: 60 * 60 * 1000,
+    max: 150,
+    message: 'Too many attempts from this network. Please try again later.',
+  }),
+  emailLimiter({
+    windowMs: 60 * 60 * 1000,
+    max: 8,
+    message: 'Too many attempts for this email. Please try again in a while.',
+  })
+)
+app.use(
+  '/api/auth/login-code',
+  ipLimiter({
+    windowMs: 60 * 60 * 1000,
+    max: 200,
+    message: 'Too many attempts from this network. Please try again later.',
+  }),
+  emailLimiter({
+    windowMs: 60 * 60 * 1000,
+    max: 12,
+    message: 'Too many attempts for this email. Please try again in a while.',
+  })
+)
+app.use(
+  '/api/auth/send-code',
+  ipLimiter({
+    windowMs: 60 * 60 * 1000,
+    max: 120,
+    message: 'Too many code requests from this network. Please try again later.',
+  })
+)
+app.use(
+  '/api/auth/verify-code',
+  ipLimiter({
+    windowMs: 60 * 60 * 1000,
+    max: 200,
+    message: 'Too many attempts from this network. Please try again later.',
+  })
+)
+// Forgot-password had only a per-IP cap and no per-address cooldown
+app.use(
+  '/api/auth/forgot-password',
+  emailLimiter({
+    windowMs: 60 * 60 * 1000,
+    max: 3,
+    message: 'Too many reset requests for this email. Please try again in an hour.',
+  })
 )
 
 // ---------- Routes ----------
