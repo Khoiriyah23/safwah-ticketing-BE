@@ -20,6 +20,7 @@ import {
   updateMerchOrderFulfillment,
   getMerchOrderSummary,
 } from '../controllers/merchOrder.controller'
+import { listOrganizerShopOrders } from '../controllers/shopOrders.controller'
 import {
   inviteScanner,
   listScanners,
@@ -53,6 +54,7 @@ router.get('/events/:eventId/bulk-tickets/:batchId', protect, restrictTo('organi
 router.get('/events/:eventId/merch-orders', protect, restrictTo('organizer', 'admin'), listEventMerchOrders)
 router.patch('/merch-orders/:orderId/fulfill', protect, restrictTo('organizer', 'admin'), updateMerchOrderFulfillment)
 router.get('/merch-orders/summary', protect, restrictTo('organizer', 'admin'), getMerchOrderSummary)
+router.get('/merch-orders', protect, restrictTo('organizer', 'admin'), listOrganizerShopOrders)
 
 // Scanner management — organizer/admin only
 router.post('/events/:eventId/scanners', protect, restrictTo('organizer', 'admin'), inviteScanner)
