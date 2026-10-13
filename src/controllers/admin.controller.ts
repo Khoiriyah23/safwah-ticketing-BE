@@ -260,13 +260,28 @@ export const getOrganizers: RequestHandler<unknown, unknown, unknown, AdminListQ
       .sort({ createdAt: -1 })
       .skip((pageNum - 1) * limitNum)
       .limit(limitNum)
+      .lean()
+
+    // Admins can confirm payout details exist, but the full account number
+    // never travels to the browser.
+    const maskedOrganizers = organizers.map((o) => ({
+      ...o,
+      paystack: o.paystack
+        ? {
+            ...o.paystack,
+            accountNumber: o.paystack.accountNumber
+              ? `${o.paystack.accountNumber.slice(0, 2)}******${o.paystack.accountNumber.slice(-2)}`
+              : null,
+          }
+        : null,
+    }))
 
     res.status(200).json({
       success: true,
       total,
       page: pageNum,
       totalPages: Math.ceil(total / limitNum),
-      organizers,
+      organizers: maskedOrganizers,
     })
   } catch (error) {
     next(error)
