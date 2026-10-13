@@ -450,7 +450,7 @@ export const sendMerchOrderConfirmedEmail = async ({
          <p style="font-size:28px; font-weight:bold; letter-spacing:4px; margin:0 0 20px; color:#0f1f3d;">${pickupCode}</p>`
       : `<p style="font-size:14px; color:#666; margin:20px 0;">The organizer will ship your order. We'll email you the tracking details as soon as it's on its way.</p>`
   const body = `
-    <p style="font-size:15px; color:#444;">Thanks — your merch order for <strong>${escapeEmailText(eventTitle)}</strong> is confirmed.</p>
+    <p style="font-size:15px; color:#444;">Thanks — your order for <strong>${escapeEmailText(eventTitle)}</strong> is confirmed.</p>
     <ul style="font-size:14px; color:#444; padding-left:18px;">${lines}</ul>
     <p style="font-size:14px; color:#444; margin:12px 0 0;">Total paid: <strong>${formatNaira(totalKobo)}</strong></p>
     ${next}
@@ -478,7 +478,7 @@ export const sendMerchOrderShippedEmail = async ({
     ? `<p style="font-size:14px; color:#444; margin:16px 0;">Tracking number: <strong>${escapeEmailText(trackingNumber)}</strong></p>`
     : `<p style="font-size:14px; color:#666; margin:16px 0;">The organizer didn't add a tracking number, but you can check your order status any time.</p>`
   const body = `
-    <p style="font-size:15px; color:#444;">Good news — your merch order for <strong>${escapeEmailText(eventTitle)}</strong> is on its way.</p>
+    <p style="font-size:15px; color:#444;">Good news — your order for <strong>${escapeEmailText(eventTitle)}</strong> is on its way.</p>
     ${tracking}
     ${merchEmailButton(ordersUrl, 'Track My Order')}
   `
@@ -504,8 +504,8 @@ export const sendMerchOrderCompletedEmail = async ({
   const body = `
     <p style="font-size:15px; color:#444;">${
       delivered
-        ? `Your merch order for <strong>${escapeEmailText(eventTitle)}</strong> has been delivered.`
-        : `Your merch order for <strong>${escapeEmailText(eventTitle)}</strong> has been picked up.`
+        ? `Your order for <strong>${escapeEmailText(eventTitle)}</strong> has been delivered.`
+        : `Your order for <strong>${escapeEmailText(eventTitle)}</strong> has been picked up.`
     }</p>
     <p style="font-size:14px; color:#666; margin:16px 0 20px;">Thank you for supporting the event. If something isn't right, reply to this email and we'll help.</p>
     ${merchEmailButton(ordersUrl, 'View My Orders')}
@@ -528,15 +528,15 @@ export const sendMerchDeliveryReminderEmail = async ({
   count: number
   ordersUrl: string
 }) => {
-  const orders = count === 1 ? '1 merch order' : `${count} merch orders`
+  const orders = count === 1 ? '1 shop order' : `${count} shop orders`
   const body = `
     <p style="font-size:15px; color:#444;">${orders} for <strong>${escapeEmailText(eventTitle)}</strong> ${count === 1 ? 'was' : 'were'} marked as shipped more than 7 days ago and ${count === 1 ? "isn't" : "aren't"} marked as delivered yet.</p>
     <p style="font-size:14px; color:#666; margin:16px 0 20px;">If your buyers have received their items, please mark ${count === 1 ? 'it' : 'them'} as delivered so they see the final status. Buyers can also confirm receipt themselves from their My Orders page.</p>
-    ${merchEmailButton(ordersUrl, 'Open Merch Orders')}
+    ${merchEmailButton(ordersUrl, 'Open Shop Orders')}
   `
   return sendTransactionalEmail({
     to: organizer.email,
-    subject: `Merch orders waiting to be marked delivered — ${eventTitle}`,
+    subject: `Shop orders waiting to be marked delivered — ${eventTitle}`,
     html: renderOrganizerEmailShell(organizer.fullName, body),
   })
 }
