@@ -510,7 +510,9 @@ export const listEventMerchOrders: RequestHandler<{ eventId: string }> = async (
       })
     }
 
-    const orders = await MerchOrder.find({ event: eventId, status: 'paid' }).sort({ paidAt: -1 })
+    const orders = await MerchOrder.find({ event: eventId, status: 'paid' })
+      .select('-platformFee -paystackFee -totalAmount')
+      .sort({ paidAt: -1 })
 
     res.status(200).json({ success: true, orders })
   } catch (err) {

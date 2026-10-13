@@ -103,6 +103,7 @@ export const listOrganizerShopOrders: RequestHandler<
         { $group: { _id: null, revenue: { $sum: '$subtotal' } } },
       ]),
       MerchOrder.find(filter)
+        .select('-platformFee -paystackFee -totalAmount')
         .sort({ paidAt: -1 })
         .skip((pageNum - 1) * limitNum)
         .limit(limitNum)
