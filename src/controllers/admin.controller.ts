@@ -196,7 +196,7 @@ export const getAllEvents: RequestHandler<unknown, unknown, unknown, AdminListQu
     if (search) filter.title = { $regex: search, $options: 'i' }
 
     const pageNum = Number(page) || 1
-    const limitNum = Number(limit) || 20
+    const limitNum = Math.min(Number(limit) || 20, 100)
 
     const total = await Event.countDocuments(filter)
     const events = await Event.find(filter)
@@ -445,7 +445,7 @@ export const getTransactions: RequestHandler<unknown, unknown, unknown, Transact
     )
 
     const pageNum = Number(page) || 1
-    const limitNum = Number(limit) || 20
+    const limitNum = Math.min(Number(limit) || 20, 200)
     const total = merged.length
     const paged = merged.slice((pageNum - 1) * limitNum, pageNum * limitNum)
 
