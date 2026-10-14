@@ -637,6 +637,10 @@ export const getMerchOrderSummary: RequestHandler = async (req, res, next) => {
   }
 }
 
+// Organizers see item totals only: platform and Paystack fees stay private.
+const organizerOrderView = (orderId: unknown) =>
+  MerchOrder.findById(orderId).select('-platformFee -paystackFee -totalAmount').lean()
+
 interface FulfillBody {
   status?: 'fulfilled' | 'shipped' | 'delivered'
   trackingNumber?: string
@@ -687,7 +691,7 @@ export const updateMerchOrderFulfillment: RequestHandler<
 
     // Repeating the same status is a no-op (also keeps future emails to one per change).
     if (order.fulfillmentStatus === status) {
-      return res.status(200).json({ success: true, order })
+      return res.status(200).json({ success: true, order: await organizerOrderView(order._id) })
     }
     if (status === 'fulfilled' && order.fulfillmentMode !== 'pickup') {
       return res.status(400).json({
@@ -743,7 +747,7 @@ export const updateMerchOrderFulfillment: RequestHandler<
       console.error('Merch status email failed:', emailError)
     }
 
-    res.status(200).json({ success: true, order })
+    res.status(200).json({ success: true, order: await organizerOrderView(order._id) })
   } catch (err) {
     next(err)
   }
