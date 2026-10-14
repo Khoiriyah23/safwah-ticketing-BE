@@ -193,7 +193,12 @@ export const getAllEvents: RequestHandler<unknown, unknown, unknown, AdminListQu
     const filter: FilterQuery<IEvent> = {}
     if (status) filter.status = status
     if (eventType) filter.eventType = eventType
-    if (search) filter.title = { $regex: search, $options: 'i' }
+    if (search) {
+      const rx = { $regex: escapeRegex(search), $options: 'i' }
+      // Match the event title or the organizer's name/email
+      const organizerIds = await User.find({ $or: [{ fullName: rx }, { email: rx }] }).distinct('_id')
+      filter.$or = [{ title: rx }, { organizer: { $in: organizerIds } }]
+    }
 
     const pageNum = Number(page) || 1
     const limitNum = Math.min(Number(limit) || 20, 100)
