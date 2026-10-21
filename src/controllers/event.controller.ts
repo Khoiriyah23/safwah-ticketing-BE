@@ -15,8 +15,8 @@ import { generateUniqueEventSlug } from '../utils/slug'
 const SPONSOR_LABELS = ['Powered by', 'Sponsored by', 'In partnership with'] as const
 const MAX_SPONSORS = 6
 
-type CleanSponsor = { name: string; logoUrl: string; link: string | null; label: string }
-interface SponsorInput { name?: string; logoUrl?: string; link?: string | null; label?: string }
+type CleanSponsor = { name: string; logoUrl: string; link: string | null; label: string; showName: boolean }
+interface SponsorInput { name?: string; logoUrl?: string; link?: string | null; label?: string; showName?: boolean }
 
 // Validates and cleans a sponsor list. Returns the clean list, or an error message.
 const cleanSponsors = (input: unknown): { sponsors: CleanSponsor[] } | { error: string } => {
@@ -35,7 +35,8 @@ const cleanSponsors = (input: unknown): { sponsors: CleanSponsor[] } | { error: 
     if (link && !/^https?:\/\//i.test(link)) {
       return { error: `The link for ${name} must start with http:// or https://` }
     }
-    sponsors.push({ name, logoUrl, link, label })
+    const showName = raw?.showName !== false
+    sponsors.push({ name, logoUrl, link, label, showName })
   }
   return { sponsors }
 }
