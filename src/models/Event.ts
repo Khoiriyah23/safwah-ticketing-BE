@@ -73,7 +73,7 @@ export interface IEvent {
   description: string
   category: EventCategory
   coverImage: string | null
-  sponsors: { name: string; logoUrl: string; link: string | null; label: string }[]
+  sponsors: { name: string; logoUrl: string; link: string | null; label: string; showName: boolean }[]
   venue?: EventVenue
   isOnline: boolean
   onlineLink: string | null
@@ -176,6 +176,7 @@ const eventSchema = new Schema<IEvent, EventModel>(
           name: { type: String, required: true, trim: true, maxlength: 60 },
           logoUrl: { type: String, required: true },
           link: { type: String, default: null },
+          showName: { type: Boolean, default: true },
           label: {
             type: String,
             enum: ['Powered by', 'Sponsored by', 'In partnership with'],
