@@ -2,6 +2,7 @@ import { Router } from 'express'
 import {
   createEvent,
   updateEvent,
+  updateEventSponsors,
   createTicketTier,
   updateTicketTierSalesWindow,
   setRegistrationClosed,
@@ -32,6 +33,7 @@ router.patch('/:eventId/registration', protect, restrictTo('organizer', 'admin')
 router.patch('/:eventId/publish', protect, restrictTo('organizer', 'admin'), publishEvent)
 router.patch('/:eventId/unpublish', protect, restrictTo('organizer', 'admin'), unpublishEvent)
 router.patch('/:eventId', protect, restrictTo('organizer', 'admin'), updateEvent)
+router.patch('/:eventId/sponsors', protect, restrictTo('organizer', 'admin'), updateEventSponsors)
 router.delete('/:eventId', protect, restrictTo('organizer', 'admin'), deleteEvent)
 
 export default router
