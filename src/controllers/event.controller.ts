@@ -11,11 +11,40 @@ import {
 import TicketTier, { ALLOWED_GROUP_SIZES } from '../models/TicketTier'
 import * as emailService from '../services/email.service'
 import { generateUniqueEventSlug } from '../utils/slug'
+
+const SPONSOR_LABELS = ['Powered by', 'Sponsored by', 'In partnership with'] as const
+const MAX_SPONSORS = 6
+
+type CleanSponsor = { name: string; logoUrl: string; link: string | null; label: string }
+interface SponsorInput { name?: string; logoUrl?: string; link?: string | null; label?: string }
+
+// Validates and cleans a sponsor list. Returns the clean list, or an error message.
+const cleanSponsors = (input: unknown): { sponsors: CleanSponsor[] } | { error: string } => {
+  if (!Array.isArray(input)) return { error: 'Sponsors must be a list' }
+  if (input.length > MAX_SPONSORS) return { error: `You can add up to ${MAX_SPONSORS} sponsors` }
+
+  const sponsors: CleanSponsor[] = []
+  for (const raw of input as SponsorInput[]) {
+    const name = typeof raw?.name === 'string' ? raw.name.trim() : ''
+    const logoUrl = typeof raw?.logoUrl === 'string' ? raw.logoUrl.trim() : ''
+    const link = typeof raw?.link === 'string' && raw.link.trim() ? raw.link.trim() : null
+    const label = SPONSOR_LABELS.find((l) => l === raw?.label) ?? 'Powered by'
+
+    if (!name || name.length > 60) return { error: 'Each sponsor needs a name (up to 60 characters)' }
+    if (!/^https:\/\//i.test(logoUrl)) return { error: `Add a logo for ${name}` }
+    if (link && !/^https?:\/\//i.test(link)) {
+      return { error: `The link for ${name} must start with http:// or https://` }
+    }
+    sponsors.push({ name, logoUrl, link, label })
+  }
+  return { sponsors }
+}
 interface CreateEventBody {
   title?: string
   description?: string
   category?: string
   coverImage?: string
+  sponsors?: unknown
   venue?: Partial<EventVenue>
   isOnline?: boolean
   onlineLink?: string
@@ -40,6 +69,7 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
       description,
       category,
       coverImage,
+      sponsors,
       venue,
       isOnline,
       onlineLink,
@@ -130,6 +160,15 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
     }
 
     // Step 5 — create the event, attaching the organizer's subaccount snapshot
+    let cleanedSponsors: CleanSponsor[] = []
+    if (sponsors !== undefined) {
+      const result = cleanSponsors(sponsors)
+      if ('error' in result) {
+        return res.status(400).json({ success: false, message: result.error })
+      }
+      cleanedSponsors = result.sponsors
+    }
+
     const slug = await generateUniqueEventSlug(title!)
     const event = await Event.create({
       organizer: user._id,
@@ -139,6 +178,7 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
       description,
       category,
       coverImage,
+      sponsors: cleanedSponsors,
       venue: isOnline ? undefined : venue,
       isOnline: !!isOnline,
       onlineLink: isOnline ? onlineLink : null,
@@ -690,6 +730,42 @@ export const setRegistrationClosed: RequestHandler<
       message: closed ? 'Registration closed' : 'Registration reopened',
       registrationClosed: closed,
     })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   PATCH /api/events/:eventId/sponsors
+// @desc    Replace an event's sponsor list. Allowed at any time, including on
+//          published events with tickets sold — sponsors are never copied
+//          onto tickets, so changing them can't affect existing buyers.
+// Requires: protect + organizer/admin role, and ownership of the event
+export const updateEventSponsors: RequestHandler<
+  { eventId: string },
+  unknown,
+  { sponsors?: unknown }
+> = async (req, res, next) => {
+  try {
+    const event = await Event.findById(req.params.eventId)
+    if (!event) {
+      return res.status(404).json({ success: false, message: 'Event not found' })
+    }
+    if (event.organizer.toString() !== req.user!._id.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: 'You do not have permission to edit this event',
+      })
+    }
+
+    const result = cleanSponsors(req.body.sponsors)
+    if ('error' in result) {
+      return res.status(400).json({ success: false, message: result.error })
+    }
+
+    event.sponsors = result.sponsors
+    await event.save()
+
+    res.status(200).json({ success: true, message: 'Sponsors updated', sponsors: event.sponsors })
   } catch (error) {
     next(error)
   }
