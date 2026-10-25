@@ -8,7 +8,8 @@ interface MerchItemBody {
   description?: string
   images?: string[]
   price?: number
-  variants?: { label: string; stock: number }[]
+  variants?: { label: string; stock: number; size?: string; color?: string }[]
+  colors?: { name: string; hex: string }[]
   stock?: number
   events?: string[]
   isActive?: boolean
@@ -22,8 +23,7 @@ export const createMerchItem: RequestHandler<unknown, unknown, MerchItemBody> = 
   next
 ) => {
   try {
-    const { name, description, images, price, variants, stock, events } = req.body
-
+    const { name, description, images, price, variants, colors, stock, events } = req.body
     if (!name || price === undefined || price === null) {
       return res.status(400).json({ success: false, message: 'Name and price are required' })
     }
@@ -57,6 +57,7 @@ export const createMerchItem: RequestHandler<unknown, unknown, MerchItemBody> = 
       images: images || [],
       price,
       variants: variants || [],
+      colors: colors || [],
       stock: stock || 0,
       events: events || [],
     })
@@ -101,7 +102,7 @@ export const updateMerchItem: RequestHandler<{ itemId: string }, unknown, MerchI
       return res.status(403).json({ success: false, message: 'You do not own this item' })
     }
 
-    const { name, description, images, price, variants, stock, events, isActive } = req.body
+    const { name, description, images, price, variants, colors, stock, events, isActive } = req.body
 
     if (price !== undefined) {
       if (price < 0) {
@@ -131,9 +132,16 @@ export const updateMerchItem: RequestHandler<{ itemId: string }, unknown, MerchI
     if (variants !== undefined) {
       item.variants = variants.map((v) => {
         const existing = item.variants.find((ev) => ev.label === v.label)
-        return { label: v.label, stock: v.stock, heldCount: existing?.heldCount ?? 0 }
+        return {
+          label: v.label,
+          size: v.size,
+          color: v.color,
+          stock: v.stock,
+          heldCount: existing?.heldCount ?? 0,
+        }
       })
     }
+    if (colors !== undefined) item.colors = colors
 
     await item.save()
     return res.status(200).json({ success: true, item })
