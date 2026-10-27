@@ -1,6 +1,7 @@
 import { Resend } from 'resend'
 import { env } from '../config/env'
 import { uploadTicketQr } from './upload.service'
+import { renderTicketImage } from './ticketImage.service'
 import type { OrderDocument } from '../models/Order'
 import type { TicketDocument } from '../models/Ticket'
 
@@ -129,10 +130,29 @@ export const sendTicketEmail = async ({ order, tickets }: SendTicketEmailParams)
     })
   )
 
+  // Branded ticket image per ticket. Any failure returns null so that ticket
+  // falls back to the plain QR block below and the email still sends.
+  const cardUrls = await Promise.all(
+    tickets.map((ticket) =>
+      renderTicketImage(ticket).catch((err) => {
+        console.error(`Ticket image failed for ${ticket.ticketCode}, using plain QR block`, err)
+        return null
+      })
+    )
+  )
+
   const ticketBlocksHtml = tickets
     .map((ticket, i) => {
       if (!ticket.qrCodeUrl) {
         throw new Error(`Ticket ${ticket.ticketCode} has no QR code generated yet`)
+      }
+
+      if (cardUrls[i]) {
+        return `
+          <div style="background:#f4f3ee; border-radius:12px; padding:16px; margin-bottom:16px; text-align:center;">
+            <img src="${cardUrls[i]}" alt="Ticket for ${event.title}" width="360" style="width:100%; max-width:360px; height:auto; border:0; display:block; margin:0 auto;" />
+          </div>
+        `
       }
 
       return `
