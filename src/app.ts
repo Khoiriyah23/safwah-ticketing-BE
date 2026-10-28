@@ -58,6 +58,7 @@ if (isDevelopment) {
 const generalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 200, // 200 requests per IP per window
+  skip: (req) => req.path.startsWith('/analytics/'),
   keyGenerator: clientIp,
   standardHeaders: true,
   legacyHeaders: false,

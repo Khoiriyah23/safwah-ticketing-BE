@@ -21,6 +21,7 @@ import {
   deleteGuestPackage
 } from '../controllers/admin.controller'
 import { protect, restrictTo } from '../middleware/auth.middleware'
+import { getSalesStats, getVisitorStats } from '../controllers/analytics.controller'
 
 const router = Router()
 
@@ -29,6 +30,8 @@ router.use(protect, restrictTo('admin'))
 
 router.get('/stats', getStats)
 router.get('/stats/timeseries', getStatsTimeseries)
+router.get('/stats/sales', getSalesStats)
+router.get('/stats/visitors', getVisitorStats)
 router.get('/users', getUsers)
 router.patch('/users/:id/role', updateUserRole)
 router.delete('/users/:id', deleteUser)
