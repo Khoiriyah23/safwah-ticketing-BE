@@ -691,23 +691,11 @@ export const getStatsTimeseries: RequestHandler = async (req, res, next) => {
     const revenue = dateKeys.map((d) => revenueMap.get(d)?.revenue ?? 0)
     const ticketsSold = dateKeys.map((d) => revenueMap.get(d)?.tickets ?? 0)
 
-    const ticketMixResult = await Order.aggregate<{ _id: string; count: number }>([
-      { $match: { status: 'paid' } },
-      {
-        $lookup: {
-          from: 'events',
-          localField: 'event',
-          foreignField: '_id',
-          as: 'eventDoc',
-        },
-      },
-      { $unwind: '$eventDoc' },
-      {
-        $group: {
-          _id: '$eventDoc.eventType',
-          count: { $sum: { $sum: '$items.quantity' } },
-        },
-      },
+    // Count every issued ticket: paid purchases AND free invitation/RSVP/
+    // application tickets. The old query only counted paid Orders, so
+    // invitation tickets (which never create an Order) were always missing.
+    const ticketMixResult = await Ticket.aggregate<{ _id: string; count: number }>([
+      { $group: { _id: '$ticketType', count: { $sum: 1 } } },
     ])
     const ticketMix = ticketMixResult.map((row) => ({
       type: row._id === 'invitation' ? 'Invitation' : 'Paid',
