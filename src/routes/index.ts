@@ -10,6 +10,7 @@ import uploadRoutes from './upload.routes'
 import merchRoutes from './merch.routes'
 import merchOrderRoutes from './merchOrder.routes'
 import analyticsRoutes from './analytics.routes'
+import eventSlugRoutes from './eventSlug.routes'
 
 // Everything here is mounted under /api in app.ts
 const router = Router()
@@ -29,4 +30,5 @@ router.use('/uploads', uploadRoutes)
 router.use('/merch', merchRoutes)
 router.use('/merch-orders', merchOrderRoutes)
 router.use('/analytics', analyticsRoutes)
+router.use('/event-slugs', eventSlugRoutes)
 export default router
