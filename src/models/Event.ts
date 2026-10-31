@@ -42,6 +42,7 @@ export interface EventVenue {
   country: string
   lat?: number
   lng?: number
+  directions?: string // optional landmarks or directions typed by the organizer
 }
 
 export interface PackageHistoryEntry {
@@ -198,6 +199,8 @@ const eventSchema = new Schema<IEvent, EventModel>(
       // (created before this field existed) won't have them.
       lat: { type: Number },
       lng: { type: Number },
+      // Optional free-text help for finding the venue (landmarks, block, gate).
+      directions: { type: String, trim: true, maxlength: 300 },
     },
 
     // for online events

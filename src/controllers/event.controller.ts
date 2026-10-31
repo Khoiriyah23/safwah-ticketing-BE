@@ -10,7 +10,7 @@ import {
 } from '../services/freeTier.service'
 import TicketTier, { ALLOWED_GROUP_SIZES } from '../models/TicketTier'
 import * as emailService from '../services/email.service'
-import { generateUniqueEventSlug } from '../utils/slug'
+import { resolveEventSlug } from '../utils/eventSlug'
 
 const SPONSOR_LABELS = ['Powered by', 'Sponsored by', 'In partnership with'] as const
 const MAX_SPONSORS = 6
@@ -170,7 +170,15 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
       cleanedSponsors = result.sponsors
     }
 
-    const slug = await generateUniqueEventSlug(title!)
+    const requestedSlug = (req.body as unknown as { slug?: unknown }).slug
+    const slugResult = await resolveEventSlug(
+      title!,
+      typeof requestedSlug === 'string' ? requestedSlug : undefined,
+    )
+    if ('error' in slugResult) {
+      return res.status(400).json({ success: false, message: slugResult.error })
+    }
+    const slug = slugResult.slug
     const event = await Event.create({
       organizer: user._id,
       organizerProfile: organizerProfile._id,
