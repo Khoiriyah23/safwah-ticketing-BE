@@ -97,6 +97,8 @@ export interface IEvent {
   // instead of attendees claiming/buying. Opt-in at creation. Default false.
   bulkTicketing: boolean
   applicationForm: { questions: ApplicationQuestion[] }
+  checkoutFields: ApplicationQuestion[] // extra questions buyers answer at checkout / RSVP
+  postPurchaseUrl: string | null // e.g. a WhatsApp group; shown to buyers only
   // Organizer-controlled switch that stops NEW applications (and new
   // purchases/claims on non-gated events) while the event stays published.
   // Never touches existing tickets, orders or applications.
@@ -310,6 +312,25 @@ const eventSchema = new Schema<IEvent, EventModel>(
     bulkTicketing: {
       type: Boolean,
       default: false,
+    },
+
+    checkoutFields: [
+      {
+        id: { type: String, required: true },
+        label: { type: String, required: true },
+        type: {
+          type: String,
+          enum: ['text', 'textarea', 'select', 'number'],
+          required: true,
+        },
+        required: { type: Boolean, default: false },
+        options: [String],
+      },
+    ],
+
+    postPurchaseUrl: {
+      type: String,
+      default: null,
     },
 
     registrationClosed: {
