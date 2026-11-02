@@ -11,6 +11,7 @@ import {
 import TicketTier, { ALLOWED_GROUP_SIZES } from '../models/TicketTier'
 import * as emailService from '../services/email.service'
 import { resolveEventSlug } from '../utils/eventSlug'
+import { cleanCheckoutFields, cleanPostPurchaseUrl } from '../utils/checkoutExtras'
 
 const SPONSOR_LABELS = ['Powered by', 'Sponsored by', 'In partnership with'] as const
 const MAX_SPONSORS = 6
@@ -179,6 +180,16 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
       return res.status(400).json({ success: false, message: slugResult.error })
     }
     const slug = slugResult.slug
+
+    const extrasBody = req.body as unknown as { checkoutFields?: unknown; postPurchaseUrl?: unknown }
+    const fieldsResult = cleanCheckoutFields(extrasBody.checkoutFields)
+    if ('error' in fieldsResult) {
+      return res.status(400).json({ success: false, message: fieldsResult.error })
+    }
+    const urlResult = cleanPostPurchaseUrl(extrasBody.postPurchaseUrl)
+    if ('error' in urlResult) {
+      return res.status(400).json({ success: false, message: urlResult.error })
+    }
     const event = await Event.create({
       organizer: user._id,
       organizerProfile: organizerProfile._id,
@@ -200,6 +211,8 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
       bulkTicketing: safeEventType === 'invitation' && !!bulkTicketing,
       applicationRequired: !!applicationRequired,
       applicationForm: applicationRequired ? applicationForm : undefined,
+      checkoutFields: fieldsResult.fields,
+      postPurchaseUrl: urlResult.url,
       paystackSubaccountCode: organizerProfile.paystack.subaccountCode,
       status: 'draft', // organizer publishes separately, once ready
     })
@@ -553,7 +566,7 @@ async function findUpcomingThenPast(
           .sort({ startDate: 1 })
           .skip(skip)
           .limit(limit)
-          .select('-paystackSubaccountCode')
+          .select('-paystackSubaccountCode -postPurchaseUrl')
       : []
 
   const remaining = limit - upcoming.length
@@ -563,7 +576,7 @@ async function findUpcomingThenPast(
           .sort({ startDate: -1 })
           .skip(Math.max(skip - upcomingTotal, 0))
           .limit(remaining)
-          .select('-paystackSubaccountCode')
+          .select('-paystackSubaccountCode -postPurchaseUrl')
       : []
 
   return [[...upcoming, ...past], upcomingTotal + pastTotal]
@@ -618,7 +631,7 @@ if (eventType === 'paid' || eventType === 'invitation') {
         .sort({ startDate: isPastTimeframe ? -1 : 1 })
         .skip(skip)
         .limit(limitNum)
-        .select('-paystackSubaccountCode'),
+        .select('-paystackSubaccountCode -postPurchaseUrl'),
       Event.countDocuments(filter),
     ])
 
@@ -665,7 +678,7 @@ export const getEventById: RequestHandler<{ eventId: string }> = async (req, res
     // used in the link that got clicked.
     const isObjectId = /^[0-9a-fA-F]{24}$/.test(eventId)
     const event = await (isObjectId ? Event.findById(eventId) : Event.findOne({ slug: eventId })).select(
-      '-paystackSubaccountCode'
+      '-paystackSubaccountCode -postPurchaseUrl'
     )
 
     if (!event) {
