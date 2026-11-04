@@ -12,6 +12,7 @@ import TicketTier, { ALLOWED_GROUP_SIZES } from '../models/TicketTier'
 import * as emailService from '../services/email.service'
 import { resolveEventSlug } from '../utils/eventSlug'
 import { cleanCheckoutFields, cleanPostPurchaseUrl } from '../utils/checkoutExtras'
+import { sanitizeDescription, descriptionText } from '../utils/sanitizeDescription'
 
 const SPONSOR_LABELS = ['Powered by', 'Sponsored by', 'In partnership with'] as const
 const MAX_SPONSORS = 6
@@ -106,7 +107,7 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
     }
 
     // Step 2 — basic required field checks
-    if (!title || !description || !startDate || !endDate) {
+    if (!title || !description || !descriptionText(description) || !startDate || !endDate) {
       return res.status(400).json({
         success: false,
         message: 'Title, description, start date, and end date are required',
@@ -195,7 +196,7 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
       organizerProfile: organizerProfile._id,
       title,
       slug,
-      description,
+      description: sanitizeDescription(description),
       category,
       coverImage,
       sponsors: cleanedSponsors,
@@ -870,11 +871,12 @@ export const updateEvent: RequestHandler<{ eventId: string }, unknown, UpdateEve
 
     // Step 1 — basic required field checks (same as createEvent)
     const nextTitle = title ?? event.title
-    const nextDescription = description ?? event.description
+    const nextDescription =
+      description !== undefined ? sanitizeDescription(description) : event.description
     const nextStartDate = startDate ? new Date(startDate) : event.startDate
     const nextEndDate = endDate ? new Date(endDate) : event.endDate
 
-    if (!nextTitle || !nextDescription) {
+    if (!nextTitle || !nextDescription || !descriptionText(nextDescription)) {
       return res.status(400).json({
         success: false,
         message: 'Title and description are required',
