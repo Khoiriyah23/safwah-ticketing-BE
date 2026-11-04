@@ -38,6 +38,7 @@ export interface ITicket {
   ticketCode: string // unique ticket identifier — used in QR code
   eventSnapshot: TicketEventSnapshot
   tierSnapshot: TicketTierSnapshot
+  checkoutAnswers: { questionId: string; label: string; value: string }[] // copied from the order or RSVP
   buyerSnapshot: BuyerSnapshot
   qrCodeUrl: string | null // generated after payment confirms
   status: TicketStatus
@@ -107,6 +108,14 @@ const ticketSchema = new Schema<ITicket, TicketModel>(
       perks: [String],
       groupSize: { type: Number, default: 1 },
     },
+
+    checkoutAnswers: [
+      {
+        questionId: { type: String, required: true },
+        label: { type: String, required: true },
+        value: { type: String, default: '' },
+      },
+    ],
 
     buyerSnapshot: {
       fullName: String,

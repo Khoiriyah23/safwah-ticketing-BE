@@ -452,7 +452,7 @@ export const getEventAttendees: RequestHandler<{ eventId: string }, unknown, unk
 
       const [tickets, total] = await Promise.all([
         Ticket.find(filter)
-          .select('ticketCode buyerSnapshot tierSnapshot status isCheckedIn checkedInAt createdAt')
+          .select('ticketCode buyerSnapshot tierSnapshot status isCheckedIn checkedInAt createdAt checkoutAnswers')
           .sort({ createdAt: -1 })
           .skip(skip)
           .limit(limitNum),

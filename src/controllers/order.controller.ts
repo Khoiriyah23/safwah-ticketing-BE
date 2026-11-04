@@ -1,3 +1,4 @@
+import { cleanCheckoutAnswers } from '../utils/checkoutAnswers'
 import crypto from 'crypto'
 import type { RequestHandler, Response } from 'express'
 import Order, { type OrderItem, type OrderDocument } from '../models/Order'
@@ -101,6 +102,16 @@ export const checkout: RequestHandler<unknown, unknown, CheckoutBody> = async (r
         success: false,
         message: 'Registration for this event is closed',
       })
+    }
+
+    // Step 2b — checkout extras: check the buyer's answers to the organizer's questions
+    // before any tickets are held, so a bad answer never leaves a hold behind.
+    const answersResult = cleanCheckoutAnswers(
+      event.checkoutFields,
+      (req.body as unknown as { answers?: unknown }).answers
+    )
+    if ('error' in answersResult) {
+      return res.status(400).json({ success: false, message: answersResult.error })
     }
 
     // Step 3 — atomically hold each tier's tickets, one at a time
@@ -248,6 +259,7 @@ export const checkout: RequestHandler<unknown, unknown, CheckoutBody> = async (r
 
     // Step 5 — create the pending order
     const order = await Order.create({
+      checkoutAnswers: answersResult.answers,
       buyer: user._id,
       event: event._id,
       items: orderItems,
@@ -445,6 +457,11 @@ export const fulfillPaidOrder = async (
           groupSize: item.groupSize || 1,
         },
         buyerSnapshot: order.buyerSnapshot,
+        checkoutAnswers: (order.checkoutAnswers ?? []).map((a) => ({
+          questionId: a.questionId,
+          label: a.label,
+          value: a.value,
+        })),
       })
       const qrCodeUrl = await qrcodeService.generateQrCode(ticket.ticketCode)
       ticket.qrCodeUrl = qrCodeUrl
@@ -459,7 +476,7 @@ export const fulfillPaidOrder = async (
   await eventDoc.save()
 
   try {
-    await emailService.sendTicketEmail({ order, tickets: createdTickets })
+    await emailService.sendTicketEmail({ order, tickets: createdTickets, postPurchaseUrl: eventDoc.postPurchaseUrl })
     const now = new Date()
     await Ticket.updateMany(
       { _id: { $in: createdTickets.map((t) => t._id) } },
