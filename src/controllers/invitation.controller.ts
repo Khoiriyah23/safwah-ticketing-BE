@@ -1,3 +1,4 @@
+import { cleanCheckoutAnswers } from '../utils/checkoutAnswers'
 import crypto from 'crypto'
 import type { RequestHandler } from 'express'
 import Event from '../models/Event'
@@ -201,6 +202,15 @@ export const claimInvitation: RequestHandler<{ eventId: string }> = async (req, 
       })
     }
 
+    // Step 2b — checkout extras: check the answers before a seat is taken.
+    const answersResult = cleanCheckoutAnswers(
+      event.checkoutFields,
+      (req.body as unknown as { answers?: unknown } | undefined)?.answers
+    )
+    if ('error' in answersResult) {
+      return res.status(400).json({ success: false, message: answersResult.error })
+    }
+
     // Step 3 — THE ATOMIC CLAIM. Same philosophy as ticket holds: the
     // capacity check and the increment happen in ONE database operation,
     // so two people RSVPing in the same instant can never both succeed
@@ -231,6 +241,7 @@ export const claimInvitation: RequestHandler<{ eventId: string }> = async (req, 
       event: event._id,
       buyer: user._id,
       ticketType: 'invitation',
+      checkoutAnswers: answersResult.answers,
       eventSnapshot: {
         title: event.title,
         startDate: event.startDate,
@@ -259,7 +270,7 @@ export const claimInvitation: RequestHandler<{ eventId: string }> = async (req, 
 
     // Step 6 — email the invitation (best-effort, doesn't fail the request)
     try {
-      await emailService.sendTicketEmail({ order: null, tickets: [ticket] })
+      await emailService.sendTicketEmail({ order: null, tickets: [ticket], postPurchaseUrl: event.postPurchaseUrl })
       ticket.emailSentAt = new Date()
       await ticket.save()
     } catch (emailError) {

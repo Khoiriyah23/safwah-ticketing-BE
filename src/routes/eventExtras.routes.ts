@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { protect } from '../middleware/auth.middleware'
 import Event from '../models/Event'
+import Ticket from '../models/Ticket'
 import { cleanCheckoutFields, cleanPostPurchaseUrl } from '../utils/checkoutExtras'
 
 const router = Router()
@@ -87,6 +88,25 @@ router.patch('/:eventId', protect, async (req, res, next) => {
       checkoutFields: event.checkoutFields,
       postPurchaseUrl: event.postPurchaseUrl,
     })
+  } catch (error) {
+    next(error)
+  }
+})
+
+// @route   GET /api/event-extras/by-ticket/:ticketCode/join-link
+// @desc    For the person who holds the ticket: the organizer's after-booking
+//          link (for example a WhatsApp group), or null when there is none.
+//          Anyone else is refused, so the link is never public.
+router.get('/by-ticket/:ticketCode/join-link', protect, async (req, res, next) => {
+  try {
+    const ticketCode = String(req.params.ticketCode)
+    const ticket = await Ticket.findOne({ ticketCode }).select('event buyer')
+    const user = (req as unknown as { user?: AuthUser }).user
+    if (!ticket || !user || String(ticket.buyer) !== String(user._id)) {
+      return res.status(403).json({ success: false, message: 'Not allowed' })
+    }
+    const event = await Event.findById(ticket.event).select('postPurchaseUrl')
+    res.status(200).json({ success: true, url: event?.postPurchaseUrl ?? null })
   } catch (error) {
     next(error)
   }
