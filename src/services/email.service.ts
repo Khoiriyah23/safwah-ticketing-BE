@@ -83,6 +83,7 @@ const sendTransactionalEmail = async (params: {
 export interface SendTicketEmailParams {
   order: OrderDocument | null // paid tickets only — null for invitation tickets
   tickets: TicketDocument[] // already have qrCodeUrl as a base64 data URL
+  postPurchaseUrl?: string | null // organizer's after-booking link, shown as a button
 }
 
 /**
@@ -91,7 +92,7 @@ export interface SendTicketEmailParams {
  * inline image using a content-id (cid) reference, since most email
  * clients block remote images by default but allow inline attachments.
  */
-export const sendTicketEmail = async ({ order, tickets }: SendTicketEmailParams) => {
+export const sendTicketEmail = async ({ order, tickets, postPurchaseUrl }: SendTicketEmailParams) => {
   if (!tickets || tickets.length === 0) {
     throw new Error('Cannot send ticket email with no tickets')
   }
@@ -166,6 +167,14 @@ export const sendTicketEmail = async ({ order, tickets }: SendTicketEmailParams)
     })
     .join('')
 
+  // Optional "Join the group" button (the organizer's WhatsApp group or similar link).
+  const joinGroupHtml = postPurchaseUrl
+    ? `<div style="text-align:center; margin:8px 0 20px;">
+         <a href="${postPurchaseUrl.replace(/"/g, '%22')}" style="display:inline-block; background:#7444D9; color:#ffffff; text-decoration:none; font-weight:bold; padding:12px 24px; border-radius:8px;">Join the group</a>
+         <p style="margin:8px 0 0; font-size:12px; color:#999;">Link from the event organizer</p>
+       </div>`
+    : ''
+
   const introText = isFree
     ? `You're invited! Here ${tickets.length > 1 ? 'are your invitation codes' : 'is your invitation code'} for:`
     : `Your payment was successful. Here ${tickets.length > 1 ? 'are your tickets' : 'is your ticket'} for:`
@@ -191,6 +200,8 @@ export const sendTicketEmail = async ({ order, tickets }: SendTicketEmailParams)
         <p style="margin:0 0 20px; color:#444;">${event.venueName ? `${event.venueName}, ${event.city}` : 'Online Event'}</p>
 
         ${ticketBlocksHtml}
+
+        ${joinGroupHtml}
 
         <div style="margin-top:20px; padding-top:16px; border-top:1px solid #eee; font-size:14px; color:#666;">
           ${footerText}

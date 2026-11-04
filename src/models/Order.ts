@@ -27,6 +27,7 @@ export interface IOrder {
   totalAmount: number // subtotal + platformFee + paystackFee — this is what buyer pays
   status: OrderStatus
   paystackReference?: string // Paystack payment reference — unique per transaction
+  checkoutAnswers: { questionId: string; label: string; value: string }[] // answers to the organizer's checkout questions
   paystackTransactionId: string | null
   paidAt: Date | null
   cancelledAt: Date | null
@@ -112,6 +113,14 @@ const orderSchema = new Schema<IOrder, OrderModel>(
     paystackReference: {
       type: String,
     },
+
+    checkoutAnswers: [
+      {
+        questionId: { type: String, required: true },
+        label: { type: String, required: true },
+        value: { type: String, default: '' },
+      },
+    ],
 
     paystackTransactionId: {
       type: String,
