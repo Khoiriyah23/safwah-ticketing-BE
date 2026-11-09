@@ -1,3 +1,4 @@
+import { registrationWindowState } from '../utils/registrationWindow'
 import type { RequestHandler } from 'express'
 import Event from '../models/Event'
 import EventApplication from '../models/EventApplication'
@@ -39,6 +40,11 @@ export const submitApplication: RequestHandler<{ eventId: string }, unknown, Sub
 
     if (new Date(event.endDate) < new Date()) {
       return res.status(400).json({ success: false, message: 'This event has already ended' })
+    }
+
+    const windowState = registrationWindowState(event, 'Applications')
+    if (windowState.state !== 'open') {
+      return res.status(403).json({ success: false, message: windowState.message })
     }
 
     if (event.registrationClosed) {
