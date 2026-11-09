@@ -13,6 +13,7 @@ import * as emailService from '../services/email.service'
 import { resolveEventSlug } from '../utils/eventSlug'
 import { cleanCheckoutFields, cleanPostPurchaseUrl } from '../utils/checkoutExtras'
 import { sanitizeDescription, descriptionText } from '../utils/sanitizeDescription'
+import { parseRegistrationWindow } from '../utils/registrationWindow'
 
 const SPONSOR_LABELS = ['Powered by', 'Sponsored by', 'In partnership with'] as const
 const MAX_SPONSORS = 6
@@ -58,6 +59,8 @@ interface CreateEventBody {
   checkInMode?: string
   checkInsPerDay?: number
   bulkTicketing?: boolean
+  registrationStartDate?: string | null
+  registrationEndDate?: string | null
   applicationRequired?: boolean
   applicationForm?: { questions: ApplicationQuestion[] }
 }
@@ -73,6 +76,8 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
       category,
       coverImage,
       sponsors,
+      registrationStartDate,
+      registrationEndDate,
       venue,
       isOnline,
       onlineLink,
@@ -191,6 +196,14 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
     if ('error' in urlResult) {
       return res.status(400).json({ success: false, message: urlResult.error })
     }
+    const windowResult = parseRegistrationWindow(
+      safeEventType === 'invitation' ? registrationStartDate : null,
+      safeEventType === 'invitation' ? registrationEndDate : null,
+      end
+    )
+    if ('error' in windowResult) {
+      return res.status(400).json({ success: false, message: windowResult.error })
+    }
     const event = await Event.create({
       organizer: user._id,
       organizerProfile: organizerProfile._id,
@@ -214,6 +227,8 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
       applicationForm: applicationRequired ? applicationForm : undefined,
       checkoutFields: fieldsResult.fields,
       postPurchaseUrl: urlResult.url,
+      registrationStartDate: windowResult.start,
+      registrationEndDate: windowResult.end,
       paystackSubaccountCode: organizerProfile.paystack.subaccountCode,
       status: 'draft', // organizer publishes separately, once ready
     })
@@ -716,6 +731,59 @@ export const getEventById: RequestHandler<{ eventId: string }> = async (req, res
   }
 }
 
+// @route   PATCH /api/events/:eventId/registration-window
+// @desc    Set or clear the optional registration window of a FREE event.
+//          Like the open/close switch it is NOT blocked by tickets already
+//          claimed, because it only gates NEW activity. Send null to clear.
+// Requires: protect + organizer/admin role, and ownership of the event
+export const setRegistrationWindow: RequestHandler<
+  { eventId: string },
+  unknown,
+  { registrationStartDate?: string | null; registrationEndDate?: string | null }
+> = async (req, res, next) => {
+  try {
+    const { eventId } = req.params
+    const { registrationStartDate, registrationEndDate } = req.body
+
+    const event = await Event.findById(eventId)
+    if (!event) {
+      return res.status(404).json({ success: false, message: 'Event not found' })
+    }
+    if (event.organizer.toString() !== req.user!._id.toString()) {
+      return res.status(403).json({ success: false, message: 'You do not have permission to edit this event' })
+    }
+    if (event.eventType !== 'invitation') {
+      return res.status(400).json({ success: false, message: 'Registration dates only apply to free events' })
+    }
+    if (event.status === 'cancelled' || event.status === 'completed') {
+      return res.status(400).json({ success: false, message: `Cannot change registration on a ${event.status} event` })
+    }
+
+    const result = parseRegistrationWindow(
+      registrationStartDate !== undefined ? registrationStartDate : event.registrationStartDate,
+      registrationEndDate !== undefined ? registrationEndDate : event.registrationEndDate,
+      event.endDate
+    )
+    if ('error' in result) {
+      return res.status(400).json({ success: false, message: result.error })
+    }
+
+    await Event.updateOne(
+      { _id: event._id },
+      { $set: { registrationStartDate: result.start, registrationEndDate: result.end } }
+    )
+
+    res.status(200).json({
+      success: true,
+      message: 'Registration dates updated',
+      registrationStartDate: result.start,
+      registrationEndDate: result.end,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
 // @route   PATCH /api/events/:eventId/registration
 // @desc    Open or close registration for an event. Deliberately NOT blocked
 //          by tickets-already-sold (unlike updateEvent) — it only gates NEW
@@ -809,6 +877,8 @@ interface UpdateEventBody {
   checkInsPerDay?: number
   merchEnabled?: boolean
   merchFulfillmentMode?: string
+  registrationStartDate?: string | null
+  registrationEndDate?: string | null
   applicationRequired?: boolean
   applicationForm?: { questions: ApplicationQuestion[] }
 }
@@ -863,6 +933,8 @@ export const updateEvent: RequestHandler<{ eventId: string }, unknown, UpdateEve
       checkInsPerDay,
       merchEnabled,
       merchFulfillmentMode,
+      registrationStartDate,
+      registrationEndDate,
       applicationRequired,
       applicationForm,
     } = req.body
@@ -930,6 +1002,18 @@ const nextVenue = venue
     event.onlineLink = nextIsOnline ? nextOnlineLink : null
     event.startDate = nextStartDate
     event.endDate = nextEndDate
+    if (event.eventType === 'invitation') {
+      const windowResult = parseRegistrationWindow(
+        registrationStartDate !== undefined ? registrationStartDate : event.registrationStartDate,
+        registrationEndDate !== undefined ? registrationEndDate : event.registrationEndDate,
+        nextEndDate
+      )
+      if ('error' in windowResult) {
+        return res.status(400).json({ success: false, message: windowResult.error })
+      }
+      event.registrationStartDate = windowResult.start
+      event.registrationEndDate = windowResult.end
+    }
     if (tags) event.tags = tags
     if (checkInMode === 'multi-day' || checkInMode === 'single') {
       event.checkInMode = checkInMode

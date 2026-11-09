@@ -103,6 +103,10 @@ export interface IEvent {
   // purchases/claims on non-gated events) while the event stays published.
   // Never touches existing tickets, orders or applications.
   registrationClosed: boolean
+  // Optional window for free events: when RSVPs/applications open and close.
+  // null = open from publish / until the event ends.
+  registrationStartDate: Date | null
+  registrationEndDate: Date | null
   paystackSubaccountCode: string
   platformFeePerTicket: number
   stats: EventStats
@@ -336,6 +340,16 @@ const eventSchema = new Schema<IEvent, EventModel>(
     registrationClosed: {
       type: Boolean,
       default: false,
+    },
+
+    registrationStartDate: {
+      type: Date,
+      default: null,
+    },
+
+    registrationEndDate: {
+      type: Date,
+      default: null,
     },
 
     applicationForm: {

@@ -1,3 +1,4 @@
+import { registrationWindowState } from '../utils/registrationWindow'
 import { cleanCheckoutAnswers } from '../utils/checkoutAnswers'
 import crypto from 'crypto'
 import type { RequestHandler } from 'express'
@@ -189,6 +190,15 @@ export const claimInvitation: RequestHandler<{ eventId: string }> = async (req, 
         success: false,
         message: 'Registration for this event is closed',
       })
+    }
+
+    // Optional claim window. On application-gated events the window governs
+    // applying instead, so approved applicants can still claim.
+    if (!event.applicationRequired) {
+      const windowState = registrationWindowState(event, 'RSVPs')
+      if (windowState.state !== 'open') {
+        return res.status(403).json({ success: false, message: windowState.message })
+      }
     }
 
     // Step 2 — prevent the same person claiming twice for the same event
