@@ -7,6 +7,7 @@ import User from '../models/User'
 import Attendance from '../models/Attendance'
 import { watDateString } from '../utils/date'
 import * as emailService from '../services/email.service'
+import { SCAN_GRACE_MS, isScanningActive } from '../utils/scanAccess'
 
 // Shared check: can this user scan/view check-in data for this event?
 // True for the event's organizer, any admin, or anyone with an
@@ -22,7 +23,7 @@ export const canAccessEventScanning = async (
   if (event.organizer.toString() === String(user._id)) return true
 
   const scannerRecord = await EventScanner.findOne({ event: eventId, user: user._id })
-  return !!scannerRecord
+  return !!scannerRecord && isScanningActive(event)
 }
 
 interface InviteScannerBody {
@@ -63,7 +64,7 @@ export const inviteScanner: RequestHandler<{ eventId: string }, unknown, InviteS
     // Look up (but don't yet create) the target user, so we can tell
     // whether this is a re-invite of someone already authorized for this
     // event — that's a no-op and must never be blocked by the cap below.
-    let scannerUser = await User.findOne({ email: email.toLowerCase() })
+    let scannerUser = await User.findOne({ email: email.toLowerCase() }).select('+passwordResetToken')
     let isNewAccount = false
 
     const alreadyAuthorized = scannerUser
@@ -107,7 +108,10 @@ export const inviteScanner: RequestHandler<{ eventId: string }, unknown, InviteS
       { upsert: true, new: true }
     )
 
-    if (isNewAccount) {
+    const needsSetPassword =
+      isNewAccount || (scannerUser.role === 'scanner' && !!scannerUser.passwordResetToken)
+
+    if (needsSetPassword) {
       // Reuses the passwordReset fields as a "set your first password"
       // token — same mechanism, just the first use rather than a reset
       const rawToken = crypto.randomBytes(32).toString('hex')
@@ -126,7 +130,7 @@ export const inviteScanner: RequestHandler<{ eventId: string }, unknown, InviteS
 
     res.status(201).json({
       success: true,
-      message: isNewAccount
+      message: needsSetPassword
         ? 'Scanner invited — they will receive an email to set their password'
         : 'Scanner access granted',
     })
@@ -234,6 +238,28 @@ export const getScanSummary: RequestHandler<{ eventId: string }> = async (req, r
         checkedInCount,
       },
     })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   GET /api/organizers/scanning/events
+// @desc    Events the logged-in user is assigned to scan that are still active
+//          (published, not ended + grace period). Needs no organizer role:
+//          access comes from the EventScanner assignment.
+export const listMyScanningEvents: RequestHandler = async (req, res, next) => {
+  try {
+    const records = await EventScanner.find({ user: req.user!._id }).select('event')
+    const cutoff = new Date(Date.now() - SCAN_GRACE_MS)
+    const events = await Event.find({
+      _id: { $in: records.map((r) => r.event) },
+      status: 'published',
+      endDate: { $gte: cutoff },
+    })
+      .select('title slug startDate endDate coverImage venue isOnline')
+      .sort({ startDate: 1 })
+
+    res.status(200).json({ success: true, events })
   } catch (error) {
     next(error)
   }

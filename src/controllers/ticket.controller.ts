@@ -2,6 +2,7 @@ import type { RequestHandler } from 'express'
 import Ticket from '../models/Ticket'
 import Event from '../models/Event'
 import EventScanner from '../models/EventScanner'
+import { isScanningActive } from '../utils/scanAccess'
 import Attendance from '../models/Attendance'
 import { watDateString } from '../utils/date'
 
@@ -45,7 +46,7 @@ export const checkIn: RequestHandler<unknown, unknown, CheckInBody> = async (req
     let isAuthorizedScanner = false
     if (!isOrganizer && !isAdmin) {
       const scannerRecord = await EventScanner.findOne({ event: eventId, user: user._id })
-      isAuthorizedScanner = !!scannerRecord
+      isAuthorizedScanner = !!scannerRecord && isScanningActive(event)
     }
     if (!isOrganizer && !isAdmin && !isAuthorizedScanner) {
       return res.status(403).json({
