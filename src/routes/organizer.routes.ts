@@ -23,6 +23,7 @@ import {
 import { listOrganizerShopOrders } from '../controllers/shopOrders.controller'
 import {
   inviteScanner,
+  listMyScanningEvents,
   listScanners,
   revokeScanner,
   getScanSummary,
@@ -71,5 +72,6 @@ router.post('/events/:eventId/applications/:applicationId/resend-notification', 
 // scanners (role: 'scanner') need this too. Access is checked inside the
 // controller itself via canAccessEventScanning.
 router.get('/events/:eventId/scan-summary', protect, getScanSummary)
+router.get('/scanning/events', protect, listMyScanningEvents)
 
 export default router
