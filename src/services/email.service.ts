@@ -393,6 +393,7 @@ export const sendScannerInviteEmail = async ({
     <p style="font-size:15px; color:#444;">You've been added as a ticket scanner for:</p>
     <h2 style="font-size:20px; margin:20px 0 6px;">${event.title}</h2>
     <p style="font-size:14px; color:#666; margin-bottom:20px;">Set your password to get started — you'll be able to scan and check in tickets at the door.</p>
+    <p style="font-size:13px; color:#666; margin-bottom:20px;">Next time, just log in at ${env.frontendUrl} and open <strong>Scan Tickets</strong> from the menu. You will not need this email again.</p>
     <a href="${setPasswordUrl}" style="display:inline-block; background:#0f1f3d; color:#fff; padding:12px 24px; border-radius:8px; text-decoration:none; font-size:14px;">Set Your Password</a>
     <p style="font-size:12px; color:#999; margin-top:20px;">This link expires in 7 days.</p>
   `
