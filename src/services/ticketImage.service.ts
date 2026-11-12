@@ -37,7 +37,7 @@ export interface TicketImageInput {
     city?: string | null
     coverImage?: string | null
   }
-  tierSnapshot: { name: string }
+  tierSnapshot: { name: string; groupSize?: number }
   buyerSnapshot: { fullName: string }
 }
 
@@ -113,6 +113,11 @@ const infoCell = (label: string, value: string): Node =>
     el('div', { fontSize: 14, fontWeight: 600, color: C.ink, marginTop: 2 }, value),
   ))
 
+const ticketTypeLabel = (t: TicketImageInput): string => {
+  const size = t.tierSnapshot.groupSize ?? 1
+  return size > 1 ? `${t.tierSnapshot.name} · Group of ${size}` : t.tierSnapshot.name
+}
+
 const buildTree = (t: TicketImageInput, cover: string | null): Node => {
   const ev = t.eventSnapshot
   const place = [ev.venueName, ev.city].filter(Boolean).join(', ')
@@ -167,7 +172,7 @@ const buildTree = (t: TicketImageInput, cover: string | null): Node => {
     el('div', { fontSize: 11, color: C.muted, marginTop: 12 }, t.ticketCode),
     el('div', { width: '100%', marginTop: 18, paddingTop: 16, borderTop: `1px solid ${C.border}` }, kids(
       infoCell('Attendee', t.buyerSnapshot.fullName),
-      infoCell('Ticket type', t.tierSnapshot.name),
+      infoCell('Ticket type', ticketTypeLabel(t)),
     )),
     el('div', { fontSize: 12, color: C.muted, marginTop: 18 }, 'safwahtickets.com'),
   ))
