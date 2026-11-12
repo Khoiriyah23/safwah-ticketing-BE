@@ -123,6 +123,10 @@ export const checkIn: RequestHandler<unknown, unknown, CheckInBody> = async (req
             success: false,
             valid: false,
             alreadyUsed: true,
+            buyer: ticket.buyerSnapshot,
+            tier: ticket.tierSnapshot.name,
+            event: ticket.eventSnapshot.title,
+            groupSize: ticket.tierSnapshot.groupSize || 1,
             message:
               checkInsAllowed === 1
                 ? 'Already checked in today'
@@ -150,6 +154,10 @@ export const checkIn: RequestHandler<unknown, unknown, CheckInBody> = async (req
               success: false,
               valid: false,
               alreadyUsed: true,
+              buyer: ticket.buyerSnapshot,
+              tier: ticket.tierSnapshot.name,
+              event: ticket.eventSnapshot.title,
+              groupSize: ticket.tierSnapshot.groupSize || 1,
               message: 'Already checked in for all sessions today',
             })
           }
@@ -179,6 +187,9 @@ export const checkIn: RequestHandler<unknown, unknown, CheckInBody> = async (req
         valid: false,
         alreadyUsed: true,
         message: 'Ticket already used',
+        // repeat-scan details so the usher can compare the person in front of them
+        event: ticket.eventSnapshot.title,
+        groupSize: ticket.tierSnapshot.groupSize || 1,
         checkedInAt: ticket.checkedInAt,
         buyer: ticket.buyerSnapshot,
         tier: ticket.tierSnapshot.name,
@@ -204,6 +215,10 @@ export const checkIn: RequestHandler<unknown, unknown, CheckInBody> = async (req
         success: false,
         valid: false,
         alreadyUsed: true,
+        buyer: ticket.buyerSnapshot,
+        tier: ticket.tierSnapshot.name,
+        event: ticket.eventSnapshot.title,
+        groupSize: ticket.tierSnapshot.groupSize || 1,
         message: 'Ticket was just used at another gate',
       })
     }
