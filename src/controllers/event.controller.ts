@@ -222,7 +222,9 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
       eventType: safeEventType,
       checkInMode: safeCheckInMode,
       checkInsPerDay: safeCheckInsPerDay,
-      bulkTicketing: safeEventType === 'invitation' && !!bulkTicketing,
+      // Bulk issuance produces a zip of QR codes for an usher to scan, which
+      // means nothing for an online event — no gate, no scanner.
+      bulkTicketing: safeEventType === 'invitation' && !isOnline && !!bulkTicketing,
       applicationRequired: !!applicationRequired,
       applicationForm: applicationRequired ? applicationForm : undefined,
       checkoutFields: fieldsResult.fields,
@@ -1007,6 +1009,9 @@ const nextVenue = venue
     event.venue = nextIsOnline ? undefined : nextVenue
     event.isOnline = nextIsOnline
     event.onlineLink = nextIsOnline ? nextOnlineLink : null
+    // Switching an event online turns bulk issuance off rather than leaving
+    // two settings that contradict each other.
+    if (nextIsOnline) event.bulkTicketing = false
     event.startDate = nextStartDate
     event.endDate = nextEndDate
     if (event.eventType === 'invitation') {
