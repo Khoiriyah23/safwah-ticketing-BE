@@ -6,6 +6,7 @@ import Event, { type EventDocument } from '../models/Event'
 import TicketBatch from '../models/TicketBatch'
 import * as qrcodeService from '../services/qrcode.service'
 import { uploadRawFile } from './upload.service'
+import { createAdmissionsForTicket } from './onlineAdmission.service'
 import { csvCell } from '../controllers/application.controller'
 
 interface ParsedRow {
@@ -119,6 +120,15 @@ async function createBulkTicket(event: EventDocument, row: ParsedRow) {
   const qrCodeUrl = await qrcodeService.generateQrCode(ticket.ticketCode)
   ticket.qrCodeUrl = qrCodeUrl
   await ticket.save()
+
+  // Online events: one admission row per seat. No-op for physical events.
+  await createAdmissionsForTicket({
+    eventId: event._id,
+    isOnline: event.isOnline,
+    ticketId: ticket._id,
+    groupSize: ticket.tierSnapshot.groupSize,
+    buyerEmail: row.email,
+  })
 
   return ticket
 }

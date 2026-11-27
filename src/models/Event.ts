@@ -218,6 +218,10 @@ const eventSchema = new Schema<IEvent, EventModel>(
     onlineLink: {
       type: String,
       default: null,
+      // Never ships in a query result unless a handler explicitly asks for it
+      // with .select('+onlineLink'). Attendees reach the meeting only through
+      // the gated join endpoint — never through an event payload.
+      select: false,
     },
 
     startDate: {
