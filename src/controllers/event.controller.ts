@@ -694,7 +694,7 @@ export const getEventById: RequestHandler<{ eventId: string }> = async (req, res
     // used in the link that got clicked.
     const isObjectId = /^[0-9a-fA-F]{24}$/.test(eventId)
     const event = await (isObjectId ? Event.findById(eventId) : Event.findOne({ slug: eventId })).select(
-      '-paystackSubaccountCode -postPurchaseUrl'
+      '-paystackSubaccountCode -postPurchaseUrl +onlineLink'
     )
 
     if (!event) {
@@ -721,9 +721,16 @@ export const getEventById: RequestHandler<{ eventId: string }> = async (req, res
 
     const tiers = await TicketTier.find(tierFilter).sort({ price: 1 })
 
+    // Organizer-only field: the owner needs it to edit the event, the public
+    // must never receive it.
+    const eventPayload = event.toObject()
+    if (!isOwner) {
+      delete (eventPayload as Partial<typeof eventPayload>).onlineLink
+    }
+
     res.status(200).json({
       success: true,
-      event,
+      event: eventPayload,
       tiers,
     })
   } catch (error) {
@@ -895,7 +902,7 @@ export const updateEvent: RequestHandler<{ eventId: string }, unknown, UpdateEve
 ) => {
   try {
     const { eventId } = req.params
-    const event = await Event.findById(eventId)
+    const event = await Event.findById(eventId).select('+onlineLink')
 
     if (!event) {
       return res.status(404).json({ success: false, message: 'Event not found' })

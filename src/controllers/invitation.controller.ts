@@ -8,6 +8,7 @@ import * as paystackService from '../services/paystack.service'
 import { env } from '../config/env'
 import * as qrcodeService from '../services/qrcode.service'
 import * as emailService from '../services/email.service'
+import { createAdmissionsForTicket } from '../services/onlineAdmission.service'
 import GuestPackage from '../models/GuestPackage'
 import EventApplication from '../models/EventApplication'
 import { fulfillGuestPackage } from './order.controller'
@@ -277,6 +278,15 @@ export const claimInvitation: RequestHandler<{ eventId: string }> = async (req, 
     const qrCodeUrl = await qrcodeService.generateQrCode(ticket.ticketCode)
     ticket.qrCodeUrl = qrCodeUrl
     await ticket.save()
+
+    // Online events: one admission row per seat. No-op for physical events.
+    await createAdmissionsForTicket({
+      eventId: event._id,
+      isOnline: event.isOnline,
+      ticketId: ticket._id,
+      groupSize: ticket.tierSnapshot.groupSize,
+      buyerEmail: user.email,
+    })
 
     // Step 6 — email the invitation (best-effort, doesn't fail the request)
     try {

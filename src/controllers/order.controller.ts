@@ -9,6 +9,7 @@ import * as paystackService from '../services/paystack.service'
 import * as qrcodeService from '../services/qrcode.service'
 import * as emailService from '../services/email.service'
 import * as feeService from '../services/fee.service'
+import { createAdmissionsForTicket } from '../services/onlineAdmission.service'
 import EventApplication from '../models/EventApplication'
 import { handleMerchWebhook } from './merchOrder.controller'
 import { env } from '../config/env'
@@ -466,6 +467,17 @@ export const fulfillPaidOrder = async (
       const qrCodeUrl = await qrcodeService.generateQrCode(ticket.ticketCode)
       ticket.qrCodeUrl = qrCodeUrl
       await ticket.save()
+
+      // Online events: one admission row per seat, so a "Group of 5" becomes
+      // five independent codes instead of one shared entry.
+      await createAdmissionsForTicket({
+        eventId: eventDoc._id,
+        isOnline: eventDoc.isOnline,
+        ticketId: ticket._id,
+        groupSize: ticket.tierSnapshot.groupSize,
+        buyerEmail: order.buyerSnapshot?.email,
+      })
+
       createdTickets.push(ticket)
     }
   }
