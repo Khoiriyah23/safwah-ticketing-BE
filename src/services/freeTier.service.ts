@@ -35,8 +35,17 @@ export const reserveFreeEvent = async (
   userId: Types.ObjectId | string,
   limit: number
 ): Promise<boolean> => {
+  if (limit <= 0) return false
+
   const updated = await OrganizerProfile.findOneAndUpdate(
-    { user: userId, freeEventsUsed: { $lt: limit } },
+    {
+      user: userId,
+      // Profiles created before freeEventsUsed existed don't have the field,
+      // and $lt never matches a missing field — which told organizers they'd
+      // used up free events they had never touched. Treat missing as 0, the
+      // same way getFreeTierStatus already does. $inc sets it to 1 from absent.
+      $or: [{ freeEventsUsed: { $lt: limit } }, { freeEventsUsed: { $exists: false } }],
+    },
     { $inc: { freeEventsUsed: 1 } },
     { new: true }
   )
