@@ -25,6 +25,8 @@ export const getFreeTierSettings: RequestHandler = async (_req, res, next) => {
         freeTierEnabled: settings.freeTierEnabled,
         freeEventsPerOrganizer: settings.freeEventsPerOrganizer,
         freeGuestsPerEvent: settings.freeGuestsPerEvent,
+      onlineFreeEventsPerOrganizer: settings.onlineFreeEventsPerOrganizer,
+      onlineFreeGuestsPerEvent: settings.onlineFreeGuestsPerEvent,
       },
     })
   } catch (error) {
@@ -36,6 +38,10 @@ interface UpdateFreeTierBody {
   freeTierEnabled?: boolean
   freeEventsPerOrganizer?: number
   freeGuestsPerEvent?: number
+  // null clears the override so online falls back to the numbers above.
+  // undefined means "leave it unchanged".
+  onlineFreeEventsPerOrganizer?: number | null
+  onlineFreeGuestsPerEvent?: number | null
 }
 
 // @route   PATCH /api/admin/free-tier-settings
@@ -47,7 +53,13 @@ export const updateFreeTierSettings: RequestHandler<unknown, unknown, UpdateFree
   next
 ) => {
   try {
-    const { freeTierEnabled, freeEventsPerOrganizer, freeGuestsPerEvent } = req.body
+    const {
+      freeTierEnabled,
+      freeEventsPerOrganizer,
+      freeGuestsPerEvent,
+      onlineFreeEventsPerOrganizer,
+      onlineFreeGuestsPerEvent,
+    } = req.body
 
     if (freeTierEnabled !== undefined && typeof freeTierEnabled !== 'boolean') {
       return res.status(400).json({ success: false, message: 'freeTierEnabled must be true or false' })
@@ -73,6 +85,32 @@ export const updateFreeTierSettings: RequestHandler<unknown, unknown, UpdateFree
     if (freeTierEnabled !== undefined) settings.freeTierEnabled = freeTierEnabled
     if (freeEventsPerOrganizer !== undefined) settings.freeEventsPerOrganizer = freeEventsPerOrganizer
     if (freeGuestsPerEvent !== undefined) settings.freeGuestsPerEvent = freeGuestsPerEvent
+
+    if (onlineFreeEventsPerOrganizer !== undefined) {
+      if (
+        onlineFreeEventsPerOrganizer !== null &&
+        (!Number.isInteger(onlineFreeEventsPerOrganizer) || onlineFreeEventsPerOrganizer < 0)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: 'onlineFreeEventsPerOrganizer must be a whole number or null',
+        })
+      }
+      settings.onlineFreeEventsPerOrganizer = onlineFreeEventsPerOrganizer
+    }
+
+    if (onlineFreeGuestsPerEvent !== undefined) {
+      if (
+        onlineFreeGuestsPerEvent !== null &&
+        (!Number.isInteger(onlineFreeGuestsPerEvent) || onlineFreeGuestsPerEvent < 0)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: 'onlineFreeGuestsPerEvent must be a whole number or null',
+        })
+      }
+      settings.onlineFreeGuestsPerEvent = onlineFreeGuestsPerEvent
+    }
     await settings.save()
 
     res.status(200).json({
@@ -81,6 +119,8 @@ export const updateFreeTierSettings: RequestHandler<unknown, unknown, UpdateFree
         freeTierEnabled: settings.freeTierEnabled,
         freeEventsPerOrganizer: settings.freeEventsPerOrganizer,
         freeGuestsPerEvent: settings.freeGuestsPerEvent,
+      onlineFreeEventsPerOrganizer: settings.onlineFreeEventsPerOrganizer,
+      onlineFreeGuestsPerEvent: settings.onlineFreeGuestsPerEvent,
       },
     })
   } catch (error) {
