@@ -194,11 +194,34 @@ const eventSchema = new Schema<IEvent, EventModel>(
       default: [],
     },
 
-    venue: {
-      name: { type: String, required: true },
-      address: { type: String, required: true },
-      city: { type: String, required: true },
-      state: { type: String, required: true },
+        venue: {
+      // Nested paths, not a sub-schema — so Mongoose validates these on every
+      // document even when venue is never set. An online event has no venue,
+      // so each required is gated on the event being physical.
+      name: {
+        type: String,
+        required: function (this: { isOnline?: boolean }) {
+          return !this.isOnline
+        },
+      },
+      address: {
+        type: String,
+        required: function (this: { isOnline?: boolean }) {
+          return !this.isOnline
+        },
+      },
+      city: {
+        type: String,
+        required: function (this: { isOnline?: boolean }) {
+          return !this.isOnline
+        },
+      },
+      state: {
+        type: String,
+        required: function (this: { isOnline?: boolean }) {
+          return !this.isOnline
+        },
+      },
       country: { type: String, default: 'Nigeria' },
       // Coordinates from the Mapbox address search at creation time, used
       // to render a map on the event page. Optional since older events
