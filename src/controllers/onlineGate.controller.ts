@@ -213,7 +213,7 @@ export const getTicketSeats: RequestHandler<{ ticketCode: string }> = async (req
  */
 export const getEventRoster: RequestHandler<{ eventId: string }> = async (req, res, next) => {
   try {
-    const event = await Event.findById(req.params.eventId)
+    const event = await Event.findById(req.params.eventId).select('+onlineLink')
 
     if (!event || !event.isOnline) {
       return res.status(404).json({ success: false, message: 'Event not found' })
@@ -242,11 +242,55 @@ export const getEventRoster: RequestHandler<{ eventId: string }> = async (req, r
 
     res.status(200).json({
       success: true,
+      meetingLink: event.onlineLink,
       total: rows.length,
       inMeeting: rows.filter((r) => r.inMeeting).length,
       claimed: rows.filter((r) => r.status === 'claimed').length,
       seats: rows,
     })
+  } catch (error) {
+    next(error)
+  }
+}
+
+/**
+ * Replaces the meeting link mid-event and ends every live session, so the next
+ * thing each attendee opens is the new link. Anyone who leaked the old URL is
+ * cut off, and no legitimate attendee loses their seat — they just click Join
+ * again. This is what makes a pasted meeting link recoverable.
+ */
+export const rotateMeetingLink: RequestHandler<
+  { eventId: string },
+  unknown,
+  { onlineLink?: string }
+> = async (req, res, next) => {
+  try {
+    const link = req.body.onlineLink?.trim()
+
+    if (!link || !/^https?:\/\//i.test(link)) {
+      return res.status(400).json({ success: false, message: 'Enter a valid meeting link' })
+    }
+
+    const event = await Event.findById(req.params.eventId).select('+onlineLink')
+
+    if (!event || !event.isOnline) {
+      return res.status(404).json({ success: false, message: 'Event not found' })
+    }
+
+    const isOwner = event.organizer.toString() === req.user!._id.toString()
+    if (!isOwner && req.user!.role !== 'admin') {
+      return res.status(403).json({ success: false, message: 'Not your event' })
+    }
+
+    event.onlineLink = link
+    await event.save()
+
+    const ended = await OnlineAdmission.updateMany(
+      { event: event._id },
+      { $set: { sessionToken: null, sessionStartedAt: null, lastHeartbeatAt: null } }
+    )
+
+    res.status(200).json({ success: true, sessionsEnded: ended.modifiedCount })
   } catch (error) {
     next(error)
   }

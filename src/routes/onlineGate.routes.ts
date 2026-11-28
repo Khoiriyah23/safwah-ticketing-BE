@@ -6,6 +6,7 @@ import {
   joinOnlineEvent,
   leaveMeeting,
   openMeeting,
+  rotateMeetingLink,
 } from '../controllers/onlineGate.controller'
 import { protect } from '../middleware/auth.middleware'
 import { ipLimiter } from '../middleware/rateLimit.middleware'
@@ -29,6 +30,7 @@ router.get('/open/:admissionId', openMeeting)
 // Specific paths before the :admissionId routes, or they'd be swallowed by it.
 router.get('/seats/:ticketCode', protect, getTicketSeats)
 router.get('/roster/:eventId', protect, getEventRoster)
+router.patch('/rotate/:eventId', protect, rotateMeetingLink)
 
 router.post('/:admissionId/heartbeat', protect, heartbeat)
 router.post('/:admissionId/leave', protect, leaveMeeting)
