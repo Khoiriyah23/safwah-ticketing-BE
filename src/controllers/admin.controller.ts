@@ -330,6 +330,48 @@ export const updateOrganizerApproval: RequestHandler<{ id: string }, unknown, Ap
   }
 }
 
+interface FreeTierUnlimitedBody {
+  freeTierUnlimited?: unknown
+}
+
+// @route   PATCH /api/admin/organizers/:id/free-tier
+// @desc    Grant or revoke unlimited free events for one organizer
+export const updateOrganizerFreeTier: RequestHandler<
+  { id: string },
+  unknown,
+  FreeTierUnlimitedBody
+> = async (req, res, next) => {
+  try {
+    const { freeTierUnlimited } = req.body
+
+    if (typeof freeTierUnlimited !== 'boolean') {
+      return res
+        .status(400)
+        .json({ success: false, message: 'freeTierUnlimited must be a boolean' })
+    }
+
+    const profile = await OrganizerProfile.findByIdAndUpdate(
+      req.params.id,
+      { freeTierUnlimited },
+      { new: true }
+    ).populate('user', 'fullName email')
+
+    if (!profile) {
+      return res.status(404).json({ success: false, message: 'Organizer profile not found' })
+    }
+
+    res.status(200).json({
+      success: true,
+      message: freeTierUnlimited
+        ? 'Organizer now has unlimited free events'
+        : 'Organizer is back on the standard free tier',
+      profile,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
 interface TransactionQuery {
   page?: string
   limit?: string
