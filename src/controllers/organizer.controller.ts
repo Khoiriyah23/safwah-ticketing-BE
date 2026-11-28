@@ -678,6 +678,13 @@ export const uploadBulkTickets: RequestHandler<{ eventId: string }> = async (req
         message: 'You do not have permission to issue bulk tickets for this event',
       })
     }
+    if (event.isOnline) {
+      return res.status(409).json({
+        success: false,
+        message:
+          'Bulk ticket issuance is for physical events. Online events admit attendees with access codes instead of scannable QR tickets.',
+      })
+    }
     if (!event.bulkTicketing) {
       return res.status(403).json({
         success: false,
