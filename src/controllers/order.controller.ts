@@ -464,9 +464,10 @@ export const fulfillPaidOrder = async (
           value: a.value,
         })),
       })
-      const qrCodeUrl = await qrcodeService.generateQrCode(ticket.ticketCode)
-      ticket.qrCodeUrl = qrCodeUrl
-      await ticket.save()
+      if (!eventDoc.isOnline) {
+        ticket.qrCodeUrl = await qrcodeService.generateQrCode(ticket.ticketCode)
+        await ticket.save()
+      }
 
       // Online events: one admission row per seat, so a "Group of 5" becomes
       // five independent codes instead of one shared entry.

@@ -274,10 +274,12 @@ export const claimInvitation: RequestHandler<{ eventId: string }> = async (req, 
       },
     })
 
-    // Step 5 — generate QR code
-    const qrCodeUrl = await qrcodeService.generateQrCode(ticket.ticketCode)
-    ticket.qrCodeUrl = qrCodeUrl
-    await ticket.save()
+    // Step 5 — generate QR code. Online events admit by access code, so there
+    // is nothing to scan and no QR worth generating or uploading.
+    if (!event.isOnline) {
+      ticket.qrCodeUrl = await qrcodeService.generateQrCode(ticket.ticketCode)
+      await ticket.save()
+    }
 
     // Online events: one admission row per seat. No-op for physical events.
     await createAdmissionsForTicket({
