@@ -4,6 +4,7 @@ import { uploadTicketQr } from './upload.service'
 import { renderTicketImage } from './ticketImage.service'
 import type { OrderDocument } from '../models/Order'
 import type { TicketDocument } from '../models/Ticket'
+import OnlineAdmission from '../models/OnlineAdmission'
 
 const resend = new Resend(env.resendApiKey)
 const noncriticalEmailsEnabled = process.env.EMAIL_NONCRITICAL_ENABLED === 'true'
@@ -133,17 +134,65 @@ export const sendTicketEmail = async ({ order, tickets, postPurchaseUrl }: SendT
 
   // Branded ticket image per ticket. Any failure returns null so that ticket
   // falls back to the plain QR block below and the email still sends.
+  // Online events admit people with per-seat access codes rather than a QR an
+  // usher scans. Admission rows exist only for online events, so finding any
+  // here is what identifies this as an online ticket — callers don't have to
+  // tell us, and the physical path is untouched.
+  const admissions = await OnlineAdmission.find({
+    ticket: { $in: tickets.map((t) => t._id) },
+  })
+    .select('+accessToken')
+    .sort({ seatIndex: 1 })
+
+  const seatsByTicket = new Map<string, typeof admissions>()
+  for (const seat of admissions) {
+    const key = seat.ticket.toString()
+    const list = seatsByTicket.get(key) ?? []
+    list.push(seat)
+    seatsByTicket.set(key, list)
+  }
+
   const cardUrls = await Promise.all(
-    tickets.map((ticket) =>
-      renderTicketImage(ticket).catch((err) => {
+    tickets.map((ticket) => {
+      // An online ticket never shows this image, so rendering one is pure
+      // waste — and it's waste per ticket, which adds up fast on a big event.
+      if (seatsByTicket.has(ticket._id.toString())) return Promise.resolve(null)
+
+      return renderTicketImage(ticket).catch((err) => {
         console.error(`Ticket image failed for ${ticket.ticketCode}, using plain QR block`, err)
         return null
       })
-    )
+    })
   )
 
   const ticketBlocksHtml = tickets
     .map((ticket, i) => {
+      const seats = seatsByTicket.get(ticket._id.toString()) ?? []
+
+      if (seats.length > 0) {
+        const seatRows = seats
+          .map((seat) => {
+            const joinUrl = `${env.frontendUrl}/live/${ticket.event}?t=${seat.accessToken}`
+            return `
+              <div style="border:1px solid #e2e2e2; border-radius:10px; padding:16px; margin-bottom:12px; text-align:center; font-family:Arial,sans-serif;">
+                <p style="margin:0 0 4px; font-size:13px; color:#666;">Access code${seats.length > 1 ? ` — seat ${seat.seatIndex} of ${seats.length}` : ''}</p>
+                <p style="margin:0 0 14px; font-size:26px; font-weight:bold; letter-spacing:3px; color:#1a1a1a;">${seat.accessCode}</p>
+                <a href="${joinUrl}" style="display:inline-block; background:#1a1a1a; color:#ffffff; text-decoration:none; padding:12px 22px; border-radius:8px; font-size:14px;">Join the meeting</a>
+              </div>
+            `
+          })
+          .join('')
+
+        return `
+          <div style="margin-bottom:16px;">
+            ${seatRows}
+            <p style="margin:0; font-size:12px; color:#999; text-align:center;">
+              ${seats.length > 1 ? 'Each code admits one person — share the extras with your group.' : 'This code admits one person and is tied to your email address.'}
+            </p>
+          </div>
+        `
+      }
+
       if (!ticket.qrCodeUrl) {
         throw new Error(`Ticket ${ticket.ticketCode} has no QR code generated yet`)
       }
