@@ -23,6 +23,7 @@ export interface IOrganizerProfile {
   totalEventsCreated: number
   totalTicketsSold: number
   freeEventsUsed: number
+  freeTierUnlimited: boolean
   isApproved: boolean
   createdAt: Date
   updatedAt: Date
@@ -112,6 +113,14 @@ const organizerProfileSchema = new Schema<IOrganizerProfile, OrganizerProfileMod
     freeEventsUsed: {
       type: Number,
       default: 0,
+    },
+
+    // Admin-granted exemption: this organizer never runs out of free events.
+    // Every read compares against true rather than trusting the default, so
+    // older profiles that lack the field are safe without a backfill.
+    freeTierUnlimited: {
+      type: Boolean,
+      default: false,
     },
 
     totalTicketsSold: {

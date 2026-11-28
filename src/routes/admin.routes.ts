@@ -10,6 +10,7 @@ import {
   toggleFeatureEvent,
   getOrganizers,
   updateOrganizerApproval,
+  updateOrganizerFreeTier,
   getTransactions,
   getOrganizerPayoutSummary,
   getOrganizerPayoutDetail,
@@ -41,6 +42,7 @@ router.patch('/events/:id/status', adminSetEventStatus)
 router.delete('/events/:id', deleteEvent)
 router.get('/organizers', getOrganizers)
 router.patch('/organizers/:id/approve', updateOrganizerApproval)
+router.patch('/organizers/:id/free-tier', updateOrganizerFreeTier)
 router.get('/organizers/payouts', getOrganizerPayoutSummary)
 router.get('/organizers/:id/payouts', getOrganizerPayoutDetail)
 router.get('/transactions', getTransactions)

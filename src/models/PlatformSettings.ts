@@ -8,6 +8,10 @@ export interface IPlatformSettings {
   freeTierEnabled: boolean
   freeEventsPerOrganizer: number
   freeGuestsPerEvent: number
+  // null means "same as the numbers above", so online events behave exactly
+  // like physical ones until you deliberately meter them differently.
+  onlineFreeEventsPerOrganizer: number | null
+  onlineFreeGuestsPerEvent: number | null
   createdAt: Date
   updatedAt: Date
 }
@@ -42,6 +46,19 @@ const platformSettingsSchema = new Schema<IPlatformSettings, PlatformSettingsMod
     freeGuestsPerEvent: {
       type: Number,
       default: 300,
+      min: 0,
+    },
+
+    // Online-only overrides. null falls back to the two numbers above.
+    onlineFreeEventsPerOrganizer: {
+      type: Number,
+      default: null,
+      min: 0,
+    },
+
+    onlineFreeGuestsPerEvent: {
+      type: Number,
+      default: null,
       min: 0,
     },
   },

@@ -515,7 +515,7 @@ export const publishEvent: RequestHandler<{ eventId: string }> = async (req, res
     // Free tier: use one of the organizer's free events and grant free guest capacity.
     let freeSlotReserved = false
     if (freeTier?.eligible && (event.invitation?.totalCapacity ?? 0) <= 0) {
-      const reserved = await reserveFreeEvent(req.user!._id, freeTier.limit)
+      const reserved = await reserveFreeEvent(req.user!._id, freeTier.limit, freeTier.unlimited)
       if (!reserved) {
         return res.status(400).json({
           success: false,
