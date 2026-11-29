@@ -57,6 +57,10 @@ export interface EventInvitation {
   totalCapacity: number
   bufferCapacity: number
   claimedCount: number
+  // How many attendees the ORGANIZER wants, set by them like a paid tier's
+  // quantity. null falls back to totalCapacity + bufferCapacity, which is how
+  // every event created before this field behaves — so nothing live changes.
+  attendeeLimit: number | null
   packageHistory: PackageHistoryEntry[]
 }
 
@@ -291,7 +295,17 @@ const eventSchema = new Schema<IEvent, EventModel>(
       // Effective limit at any time = totalCapacity + bufferCapacity.
       claimedCount: {
         type: Number,
+             claimedCount: {
+        type: Number,
         default: 0,
+      },
+
+      // The organizer's own cap. Used exactly as typed, with no buffer added —
+      // a number they chose should mean what it says.
+      attendeeLimit: {
+        type: Number,
+        default: null,
+      }, default: 0,
       },
 
       // Lightweight audit trail of every package purchase for this event.
