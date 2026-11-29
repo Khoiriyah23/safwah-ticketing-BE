@@ -229,9 +229,18 @@ export const claimInvitation: RequestHandler<{ eventId: string }> = async (req, 
     const claimedEvent = await Event.findOneAndUpdate(
       {
         _id: eventId,
-        $expr: {
+                $expr: {
           $gt: [
-            { $add: ['$invitation.totalCapacity', '$invitation.bufferCapacity'] },
+            {
+              // The organizer's own limit wins when they've set one, used
+              // exactly as typed. Otherwise fall back to granted capacity plus
+              // buffer, which is how every older event already behaves.
+              $cond: [
+                { $gt: [{ $ifNull: ['$invitation.attendeeLimit', 0] }, 0] },
+                '$invitation.attendeeLimit',
+                { $add: ['$invitation.totalCapacity', '$invitation.bufferCapacity'] },
+              ],
+            },
             '$invitation.claimedCount',
           ],
         },

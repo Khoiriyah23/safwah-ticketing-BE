@@ -44,6 +44,9 @@ const cleanSponsors = (input: unknown): { sponsors: CleanSponsor[] } | { error: 
   return { sponsors }
 }
 interface CreateEventBody {
+  // How many attendees the organizer wants. Invitation events only — paid
+  // events already cap themselves through ticket tier quantities.
+  attendeeLimit?: number | null
   title?: string
   description?: string
   category?: string
@@ -227,6 +230,15 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
       bulkTicketing: safeEventType === 'invitation' && !isOnline && !!bulkTicketing,
       applicationRequired: !!applicationRequired,
       applicationForm: applicationRequired ? applicationForm : undefined,
+      // The organizer's own attendee cap, set at creation like a paid tier's
+      // quantity. Left unset when they don't give one, so the event falls back
+      // to granted capacity exactly as before.
+      invitation:
+        safeEventType === 'invitation' &&
+        Number.isInteger(req.body.attendeeLimit) &&
+        (req.body.attendeeLimit as number) > 0
+          ? { attendeeLimit: req.body.attendeeLimit as number }
+          : undefined,
       checkoutFields: fieldsResult.fields,
       postPurchaseUrl: urlResult.url,
       registrationStartDate: windowResult.start,
@@ -872,6 +884,9 @@ export const updateEventSponsors: RequestHandler<
 }
 
 interface UpdateEventBody {
+  // undefined leaves it alone, null clears it back to granted capacity,
+  // a number sets it exactly.
+  attendeeLimit?: number | null
   title?: string
   description?: string
   category?: string
@@ -1012,6 +1027,29 @@ const nextVenue = venue
     // Switching an event online turns bulk issuance off rather than leaving
     // two settings that contradict each other.
     if (nextIsOnline) event.bulkTicketing = false
+
+    if (req.body.attendeeLimit !== undefined && event.eventType === 'invitation') {
+      const nextLimit = req.body.attendeeLimit
+
+      if (nextLimit === null) {
+        event.invitation.attendeeLimit = null
+      } else if (Number.isInteger(nextLimit) && nextLimit > 0) {
+        // Never let an organizer set a cap below what people have already
+        // claimed — those attendees keep their tickets, and the number would
+        // silently mean nothing.
+        if (nextLimit < event.invitation.claimedCount) {
+          return res.status(400).json({
+            success: false,
+            message: `${event.invitation.claimedCount} people have already claimed a spot. The limit can't be lower than that.`,
+          })
+        }
+        event.invitation.attendeeLimit = nextLimit
+      } else {
+        return res
+          .status(400)
+          .json({ success: false, message: 'Attendee limit must be a whole number above zero' })
+      }
+    }
     event.startDate = nextStartDate
     event.endDate = nextEndDate
     if (event.eventType === 'invitation') {
