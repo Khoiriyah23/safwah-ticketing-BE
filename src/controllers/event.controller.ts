@@ -884,6 +884,8 @@ export const updateEventSponsors: RequestHandler<
 }
 
 interface UpdateEventBody {
+  // Off is always allowed; on only while the event is still a draft.
+  bulkTicketing?: boolean
   // undefined leaves it alone, null clears it back to granted capacity,
   // a number sets it exactly.
   attendeeLimit?: number | null
@@ -1022,6 +1024,25 @@ const nextVenue = venue
     if (category) event.category = category as typeof event.category
     if (coverImage !== undefined) event.coverImage = coverImage
     event.venue = nextIsOnline ? undefined : nextVenue
+    if (req.body.bulkTicketing !== undefined && event.eventType === 'invitation') {
+      if (req.body.bulkTicketing === false) {
+        // Always allowed — the organizer is giving a feature up, not gaining
+        // one. A draft then falls back to the free tier, which is where they
+        // would have been had they never ticked the box.
+        event.bulkTicketing = false
+      } else if (event.status === 'draft') {
+        event.bulkTicketing = true
+      } else {
+        // A published event has already consumed a free-tier slot, so turning
+        // bulk on afterwards would hand out bulk issuance without a guest
+        // package ever being bought.
+        return res.status(409).json({
+          success: false,
+          message: 'Bulk ticket issuance can only be switched on while an event is a draft.',
+        })
+      }
+    }
+
     event.isOnline = nextIsOnline
     event.onlineLink = nextIsOnline ? nextOnlineLink : null
     // Switching an event online turns bulk issuance off rather than leaving
