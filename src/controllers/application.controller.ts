@@ -3,6 +3,8 @@ import type { RequestHandler } from 'express'
 import Event from '../models/Event'
 import EventApplication from '../models/EventApplication'
 import * as emailService from '../services/email.service'
+import { signMagicToken } from '../services/jwt.service'
+import type { UserDocument } from '../models/User'
 
 interface SubmitApplicationBody {
   answers?: { questionId: string; value: string }[]
@@ -247,6 +249,9 @@ export const reviewApplication: RequestHandler<
           applicant,
           event: { title: event.title, identifier: event.slug || eventId },
           eventType: event.eventType,
+          magicToken: signMagicToken(
+            application.applicant as unknown as Pick<UserDocument, '_id' | 'role'>
+          ),
         })
         .catch((err) => console.error(`Failed to send application-approved email for ${applicationId}`, err))
     } else {
@@ -318,6 +323,9 @@ export const resendApplicationNotification: RequestHandler<{
         applicant,
         event: { title: event.title, identifier: event.slug || eventId },
         eventType: event.eventType,
+        magicToken: signMagicToken(
+          application.applicant as unknown as Pick<UserDocument, '_id' | 'role'>
+        ),
       })
     } else {
       await emailService.sendApplicationRejectedEmail({ applicant, event: { title: event.title } })

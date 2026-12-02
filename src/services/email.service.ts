@@ -626,12 +626,19 @@ export const sendApplicationApprovedEmail = async ({
   applicant,
   event,
   eventType,
+  magicToken,
 }: {
   applicant: { fullName: string; email: string }
   event: { title: string; identifier: string }
   eventType: 'paid' | 'invitation'
+  // Signs the applicant in when they open the link. Without it, tapping this
+  // button from Gmail or WhatsApp opens a browser with no session, and they
+  // are shown the application form they already filled in.
+  magicToken?: string
 }) => {
-  const eventUrl = `${env.frontendUrl}/events/${event.identifier}`
+  const eventUrl = `${env.frontendUrl}/events/${event.identifier}${
+    magicToken ? `?auth=${encodeURIComponent(magicToken)}` : ''
+  }`
   const ctaLabel = eventType === 'invitation' ? 'Claim Your Ticket' : 'Get Your Ticket'
   const body = `
     <p style="font-size:15px; color:#444;">Good news — you've been approved for:</p>
