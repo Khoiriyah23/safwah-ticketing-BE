@@ -17,6 +17,14 @@ export const signToken = (user: UserDocument): string => {
   })
 }
 
+// A sign-in link for an email. Same payload as a normal session token, so
+// auth.middleware accepts it unchanged — but short-lived, because it lives in
+// an inbox and a forwarded email would otherwise be a permanent key.
+export const signMagicToken = (user: Pick<UserDocument, '_id' | 'role'>): string => {
+  const payload: AuthTokenPayload = { id: user._id.toString(), role: user.role }
+  return jwt.sign(payload, env.jwtSecret, { expiresIn: '7d' })
+}
+
 // Builds the response object sent back after register/login
 // Strips password automatically since the User model already has select:false
 export const buildAuthResponse = (user: UserDocument, token: string) => {
