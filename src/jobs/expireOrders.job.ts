@@ -43,8 +43,8 @@ const defineExpireOrdersJob = (agenda: Agenda): void => {
       if (!claimed) continue
 
       for (const item of claimed.items) {
-        await TicketTier.findByIdAndUpdate(item.tier, {
-          $inc: { heldCount: -item.quantity },
+                await TicketTier.findByIdAndUpdate(item.tier, {
+          $inc: { heldCount: -(item.quantity * (item.groupSize || 1)) },
         })
       }
       actuallyExpired += 1
