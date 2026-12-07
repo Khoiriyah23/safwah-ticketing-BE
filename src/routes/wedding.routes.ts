@@ -13,10 +13,15 @@ import {
   updateDraft,
 } from '../controllers/wedding.controller'
 import {
+  deleteWish,
   getPublishedSite,
   getUploadSignature,
+  listAllWishes,
   listRsvps,
+  listWishes,
+  moderateWish,
   submitRsvp,
+  submitWish,
 } from '../controllers/wedding.controller'
 import { protect } from '../middleware/auth.middleware'
 import { ipLimiter } from '../middleware/rateLimit.middleware'
@@ -31,9 +36,18 @@ const rsvpLimiter = ipLimiter({
   message: 'Too many responses from this device. Please try again later.',
 })
 
+// A wish costs a guest more effort than an RSVP, and one person leaves one.
+const wishLimiter = ipLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  message: 'Too many wishes from this device. Please try again later.',
+})
+
 // Public — no auth. Must come before the protected :siteId routes below.
 router.get('/public/:slug', getPublishedSite)
 router.post('/sites/:siteId/rsvp', rsvpLimiter, submitRsvp)
+router.post('/sites/:siteId/wishes', wishLimiter, submitWish)
+router.get('/sites/:siteId/wishes', listWishes)
 
 // Everything here is the couple's own builder, so it is all behind auth and
 // every handler checks the site belongs to the caller.
@@ -54,5 +68,8 @@ router.post('/sites/:siteId/unpublish', protect, unpublishSite)
 router.delete('/sites/:siteId', protect, deleteSite)
 router.post('/sites/:siteId/upload-signature', protect, getUploadSignature)
 router.get('/sites/:siteId/rsvps', protect, listRsvps)
+router.get('/sites/:siteId/wishes/manage', protect, listAllWishes)
+router.patch('/sites/:siteId/wishes/:wishId', protect, moderateWish)
+router.delete('/sites/:siteId/wishes/:wishId', protect, deleteWish)
 
 export default router

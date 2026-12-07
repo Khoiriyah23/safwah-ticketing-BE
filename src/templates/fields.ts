@@ -52,7 +52,32 @@ export const VERSES = [
   },
 ] as const
 
-export const COMMON_FIELDS: FieldDef[] = [
+/**
+ * Boarding-pass only. Theme labels, not facts about the wedding — flight,
+ * gate and class mean nothing on an editorial page. Every one is optional;
+ * the renderer falls back to a sensible default so an untouched pass still
+ * reads correctly.
+ */
+export const JOURNEY_GROUP: TemplateGroup = {
+  id: 'journey',
+  label: 'The boarding pass',
+  help: 'Wording on the pass itself. Leave anything blank and a default is used.',
+}
+
+export const BOARDING_FIELDS: FieldDef[] = [
+  { key: 'airline', label: 'Airline name', group: 'journey', type: 'text', maxLength: 40, placeholder: 'A & A Airways' },
+  { key: 'flightCode', label: 'Flight number', group: 'journey', type: 'text', maxLength: 12, placeholder: 'AA 0512' },
+  { key: 'originCode', label: 'From, as a code', group: 'journey', type: 'text', maxLength: 4, placeholder: 'EMB' },
+  { key: 'originLabel', label: 'From, in words', group: 'journey', type: 'text', maxLength: 30, placeholder: 'The Embassy' },
+  { key: 'destCode', label: 'To, as a code', group: 'journey', type: 'text', maxLength: 4, placeholder: 'FVR' },
+  { key: 'destLabel', label: 'To, in words', group: 'journey', type: 'text', maxLength: 30, placeholder: 'Forever' },
+  { key: 'gate', label: 'Gate', group: 'journey', type: 'text', maxLength: 30, help: 'Usually the venue, kept short enough to fit the pass' },
+  { key: 'ticketClass', label: 'Class', group: 'journey', type: 'text', maxLength: 60, placeholder: 'Engagement & Waleematul Nikkah' },
+  { key: 'seatNote', label: 'Seat line', group: 'journey', type: 'text', maxLength: 40, placeholder: 'Reserved for you' },
+  { key: 'boardingNote', label: 'Line under the barcode', group: 'journey', type: 'text', maxLength: 80, placeholder: 'Strictly by invitation' },
+]
+
+export const COMMON_FIELDS: FieldDef[] = [  { key: 'rsvpEnabled', label: 'Collect RSVPs', group: 'settings', type: 'boolean', default: true },
   // Couple
   { key: 'partner1', label: 'First name', group: 'couple', type: 'text', required: true, maxLength: 40, placeholder: 'Aisha' },
   { key: 'partner2', label: 'Second name', group: 'couple', type: 'text', required: true, maxLength: 40, placeholder: 'Yusuf' },
@@ -221,5 +246,13 @@ export const COMMON_FIELDS: FieldDef[] = [
   { key: 'accent', label: 'Accent colour', group: 'settings', type: 'color', default: '#9A7634' },
   { key: 'showCountdown', label: 'Show countdown', group: 'settings', type: 'boolean', default: true },
   { key: 'rsvpEnabled', label: 'Collect RSVPs', group: 'settings', type: 'boolean', default: true },
-  { key: 'rsvpDeadline', label: 'RSVP closes on', group: 'settings', type: 'date' },
+  {
+    key: 'wishesEnabled',
+    label: 'Let guests leave a wish',
+    group: 'settings',
+    type: 'boolean',
+    default: true,
+    help: 'Nothing appears on your page until you approve it',
+  },
+    { key: 'rsvpDeadline', label: 'RSVP closes on', group: 'settings', type: 'date' },
 ]

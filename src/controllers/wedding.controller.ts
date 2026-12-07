@@ -3,6 +3,7 @@ import { Types } from 'mongoose'
 import WeddingSite, { type WeddingSiteDocument } from '../models/WeddingSite'
 import type { UserDocument } from '../models/User'
 import WeddingRsvp from '../models/WeddingRsvp'
+import WeddingWish from '../models/WeddingWish'
 import { env } from '../config/env'
 import { getTemplate, listTemplates, resolveVerse } from '../templates/registry'
 import { missingRequired, schemaToZod } from '../templates/schemaToZod'
@@ -418,11 +419,152 @@ export const getUploadSignature: RequestHandler<{ siteId: string }> = async (req
   }
 }
 
+const wishSchema = z.object({
+  displayName: z.string().trim().min(1, 'Please tell us what to call you').max(60),
+  message: z.string().trim().min(1, 'Please write a few words').max(600),
+  // Hidden in the form and never filled by a person. Bots fill everything.
+  website: z.string().max(200).optional(),
+})
+
+const moderateSchema = z.object({ status: z.enum(['pending', 'approved', 'hidden']) })
+
+// @route   POST /api/weddings/sites/:siteId/wishes
+// @desc    A guest leaves a prayer or a wish. Stored pending — nothing
+//          reaches the public wall until the couple has approved it.
+export const submitWish: RequestHandler<{ siteId: string }> = async (req, res, next) => {
+  try {
+    if (!Types.ObjectId.isValid(req.params.siteId)) {
+      return res.status(404).json(notFound)
+    }
+
+    const site = await WeddingSite.findById(req.params.siteId)
+    if (!site || site.status !== 'published' || !site.publishedContent) {
+      return res.status(404).json(notFound)
+    }
+
+    const content = site.publishedContent as Record<string, unknown>
+    if (content.wishesEnabled === false) {
+      return res.status(409).json({ success: false, message: 'This couple is not collecting wishes' })
+    }
+
+    const parsed = wishSchema.safeParse(req.body)
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        message: parsed.error.issues[0]?.message ?? 'Please check your message',
+      })
+    }
+
+    // Accept and discard rather than reject, so a bot learns nothing.
+    if (parsed.data.website) {
+      return res.status(201).json({ success: true, message: 'Thank you' })
+    }
+
+    await WeddingWish.create({
+      site: site._id,
+      displayName: parsed.data.displayName,
+      message: parsed.data.message,
+    })
+
+    res.status(201).json({
+      success: true,
+      message: 'Thank you. Your words will appear once the couple has seen them.',
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   GET /api/weddings/sites/:siteId/wishes
+// @desc    The public wall. Approved only, newest first, and capped — a page
+//          shared with hundreds of people should not grow without limit.
+export const listWishes: RequestHandler<{ siteId: string }> = async (req, res, next) => {
+  try {
+    if (!Types.ObjectId.isValid(req.params.siteId)) {
+      return res.status(404).json(notFound)
+    }
+
+    const wishes = await WeddingWish.find({ site: req.params.siteId, status: 'approved' })
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .select('displayName message createdAt')
+
+    res.status(200).json({ success: true, wishes })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   GET /api/weddings/sites/:siteId/wishes/manage
+// @desc    The couple's moderation queue — every wish, whatever its status.
+export const listAllWishes: RequestHandler<{ siteId: string }> = async (req, res, next) => {
+  try {
+    const site = await findOwned(req.params.siteId, req.user!)
+    if (!site) return res.status(404).json(notFound)
+
+    const wishes = await WeddingWish.find({ site: site._id }).sort({ createdAt: -1 })
+    res.status(200).json({ success: true, wishes })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   PATCH /api/weddings/sites/:siteId/wishes/:wishId
+// @desc    Approve or hide one wish.
+export const moderateWish: RequestHandler<{ siteId: string; wishId: string }> = async (req, res, next) => {
+  try {
+    const site = await findOwned(req.params.siteId, req.user!)
+    if (!site) return res.status(404).json(notFound)
+
+    if (!Types.ObjectId.isValid(req.params.wishId)) {
+      return res.status(404).json(notFound)
+    }
+
+    const parsed = moderateSchema.safeParse(req.body)
+    if (!parsed.success) {
+      return res.status(400).json({ success: false, message: 'Unknown status' })
+    }
+
+    // Scoped by site as well as id, so one couple can never moderate another's wall.
+    const wish = await WeddingWish.findOneAndUpdate(
+      { _id: req.params.wishId, site: site._id },
+      { status: parsed.data.status },
+      { new: true }
+    )
+    if (!wish) return res.status(404).json(notFound)
+
+    res.status(200).json({ success: true, wish })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   DELETE /api/weddings/sites/:siteId/wishes/:wishId
+export const deleteWish: RequestHandler<{ siteId: string; wishId: string }> = async (req, res, next) => {
+  try {
+    const site = await findOwned(req.params.siteId, req.user!)
+    if (!site) return res.status(404).json(notFound)
+
+    if (!Types.ObjectId.isValid(req.params.wishId)) {
+      return res.status(404).json(notFound)
+    }
+
+    const wish = await WeddingWish.findOneAndDelete({ _id: req.params.wishId, site: site._id })
+    if (!wish) return res.status(404).json(notFound)
+
+    res.status(200).json({ success: true })
+  } catch (error) {
+    next(error)
+  }
+}
+
 const rsvpSchema = z.object({
   guestName: z.string().trim().min(1, 'Please tell us your name').max(120),
   phone: z.string().trim().max(40).optional().or(z.literal('')),
   email: z.string().trim().email('That email does not look right').max(160).optional().or(z.literal('')),
   attending: z.enum(['yes', 'no', 'maybe']),
+  side: z.enum(['partner1', 'partner2']).optional().or(z.literal('')),
+  relationship: z.string().trim().max(80).optional().or(z.literal('')),
   guests: z.coerce.number().int().min(1).max(10).default(1),
   message: z.string().trim().max(600).optional().or(z.literal('')),
   // Hidden in the form and never filled by a person. Bots fill everything.
@@ -475,6 +617,8 @@ export const submitRsvp: RequestHandler<{ siteId: string }> = async (req, res, n
       phone: parsed.data.phone || null,
       email: parsed.data.email || null,
       attending: parsed.data.attending,
+      side: parsed.data.side || null,
+      relationship: parsed.data.relationship || null,
       guests: parsed.data.attending === 'no' ? 1 : parsed.data.guests,
       message: parsed.data.message || null,
     })
@@ -501,8 +645,18 @@ export const listRsvps: RequestHandler<{ siteId: string }, unknown, unknown, Rsv
 
     const rsvps = await WeddingRsvp.find({ site: site._id }).sort({ createdAt: -1 })
 
+    // 'partner1' means nothing to a couple reading a spreadsheet, so the
+    // export carries the name they actually typed.
+    const content = (site.publishedContent ?? site.draftContent ?? {}) as Record<string, unknown>
+    const sideName = (side: string | null): string =>
+      side === 'partner1'
+        ? String(content.partner1 ?? 'Partner 1')
+        : side === 'partner2'
+          ? String(content.partner2 ?? 'Partner 2')
+          : ''
+
     if (req.query.format === 'csv') {
-      const header = ['Name', 'Attending', 'Guests', 'Phone', 'Email', 'Message', 'Responded']
+      const header = ['Name', 'Attending', 'Guests', 'Side', 'Relationship', 'Phone', 'Email', 'Message', 'Responded']
         .map(csvCell)
         .join(',')
 
@@ -511,6 +665,8 @@ export const listRsvps: RequestHandler<{ siteId: string }, unknown, unknown, Rsv
           r.guestName,
           r.attending,
           String(r.guests),
+          sideName(r.side),
+          r.relationship ?? '',
           r.phone ?? '',
           r.email ?? '',
           r.message ?? '',
