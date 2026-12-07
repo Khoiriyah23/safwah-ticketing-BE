@@ -1,0 +1,170 @@
+import type { FieldDef, TemplateGroup } from './types'
+
+/**
+ * Both starter templates offer the same fields, so a couple can switch
+ * template without losing anything they typed. Only the visual treatment
+ * differs.
+ */
+
+export const GROUPS: TemplateGroup[] = [
+  { id: 'couple', label: 'The couple' },
+  { id: 'families', label: 'Families', help: 'Shown as the formal invitation line' },
+  { id: 'event', label: 'Date and venue' },
+  { id: 'faith', label: 'Faith', help: 'Optional. Verses come from a reviewed list' },
+  { id: 'story', label: 'Your story' },
+  { id: 'photos', label: 'Photos' },
+  { id: 'details', label: 'Details for guests' },
+  { id: 'settings', label: 'Settings' },
+]
+
+/**
+ * Verses are chosen from this list, never typed freely and never generated.
+ * Each carries its text, a translation where the original is not English, and
+ * its source. The whole entry is stored with the site at publish, so editing
+ * this list can never change a site that is already live.
+ *
+ * Qur'anic text here is PENDING REVIEW by someone qualified before launch.
+ * Bible text is King James Version, which is public domain — modern
+ * translations are copyrighted and would need a licence.
+ */
+export const VERSES = [
+  {
+    value: 'ar-rum-30-21',
+    tradition: 'muslim',
+    label: 'Surah Ar-Rum 30:21 \u2014 affection and mercy',
+    arabic:
+      '\u0648\u064E\u0645\u0650\u0646\u0652 \u0622\u064A\u064E\u0627\u062A\u0650\u0647\u0650 \u0623\u064E\u0646\u0652 \u062E\u064E\u0644\u064E\u0642\u064E \u0644\u064E\u0643\u064F\u0645 \u0645\u0651\u0650\u0646\u0652 \u0623\u064E\u0646\u0641\u064F\u0633\u0650\u0643\u064F\u0645\u0652 \u0623\u064E\u0632\u0652\u0648\u064E\u0627\u062C\u064B\u0627 \u0644\u0651\u0650\u062A\u064E\u0633\u0652\u0643\u064F\u0646\u064F\u0648\u0627 \u0625\u0650\u0644\u064E\u064A\u0652\u0647\u064E\u0627 \u0648\u064E\u062C\u064E\u0639\u064E\u0644\u064E \u0628\u064E\u064A\u0652\u0646\u064E\u0643\u064F\u0645 \u0645\u0651\u064E\u0648\u064E\u062F\u0651\u064E\u0629\u064B \u0648\u064E\u0631\u064E\u062D\u0652\u0645\u064E\u0629\u064B',
+    translation:
+      'And among His signs is that He created for you spouses from among yourselves, that you may find tranquillity in them; and He placed between you affection and mercy.',
+    source: 'Surah Ar-Rum \u00b7 30:21',
+  },
+  {
+    value: 'al-furqan-25-74',
+    tradition: 'muslim',
+    label: 'Surah Al-Furqan 25:74 \u2014 comfort to our eyes',
+    arabic:
+      '\u0631\u064E\u0628\u0651\u064E\u0646\u064E\u0627 \u0647\u064E\u0628\u0652 \u0644\u064E\u0646\u064E\u0627 \u0645\u0650\u0646\u0652 \u0623\u064E\u0632\u0652\u0648\u064E\u0627\u062C\u0650\u0646\u064E\u0627 \u0648\u064E\u0630\u064F\u0631\u0651\u0650\u064A\u0651\u064E\u0627\u062A\u0650\u0646\u064E\u0627 \u0642\u064F\u0631\u0651\u064E\u0629\u064E \u0623\u064E\u0639\u0652\u064A\u064F\u0646\u064D \u0648\u064E\u0627\u062C\u0652\u0639\u064E\u0644\u0652\u0646\u064E\u0627 \u0644\u0650\u0644\u0652\u0645\u064F\u062A\u0651\u064E\u0642\u0650\u064A\u0646\u064E \u0625\u0650\u0645\u064E\u0627\u0645\u064B\u0627',
+    translation:
+      'Our Lord, grant us from among our spouses and offspring comfort to our eyes, and make us an example for the righteous.',
+    source: 'Surah Al-Furqan \u00b7 25:74',
+  },
+] as const
+
+export const COMMON_FIELDS: FieldDef[] = [
+  // Couple
+  { key: 'partner1', label: 'First name', group: 'couple', type: 'text', required: true, maxLength: 40, placeholder: 'Aisha' },
+  { key: 'partner2', label: 'Second name', group: 'couple', type: 'text', required: true, maxLength: 40, placeholder: 'Yusuf' },
+  { key: 'tagline', label: 'Short line', group: 'couple', type: 'text', maxLength: 90, placeholder: 'Waleematul Nikkah' },
+
+  // Families
+  { key: 'brideParents', label: "Bride's family", group: 'families', type: 'text', maxLength: 120, placeholder: 'Mr. & Mrs. Adebimpe' },
+  { key: 'groomParents', label: "Groom's family", group: 'families', type: 'text', maxLength: 120, placeholder: 'Alhaji & Alhaja Olamilekan' },
+
+  // Event
+  { key: 'date', label: 'Date', group: 'event', type: 'date', required: true },
+  { key: 'time', label: 'Start time', group: 'event', type: 'time', placeholder: '10:00' },
+  { key: 'venueName', label: 'Venue', group: 'event', type: 'text', required: true, maxLength: 120 },
+  { key: 'venueAddress', label: 'Address', group: 'event', type: 'textarea', maxLength: 300 },
+  { key: 'mapUrl', label: 'Google Maps link', group: 'event', type: 'url', help: 'Paste a share link from Google Maps' },
+  { key: 'receptionDetails', label: 'Reception or walimah', group: 'event', type: 'textarea', maxLength: 400, help: 'Leave blank if there is only one ceremony' },
+
+  // Faith
+  {
+    key: 'faith',
+    label: 'Tradition',
+    group: 'faith',
+    type: 'select',
+    default: 'none',
+    help: 'Decides which verses are offered and how the page opens',
+    options: [
+      { value: 'none', label: 'No religious content' },
+      { value: 'muslim', label: 'Muslim \u2014 Nikkah' },
+      { value: 'christian', label: 'Christian \u2014 wedding' },
+    ],
+  },
+  {
+    key: 'verseKey',
+    label: 'Verse',
+    group: 'faith',
+    type: 'select',
+    default: 'none',
+    showWhen: [{ key: 'faith', equals: ['muslim', 'christian'] }],
+    options: [
+      { value: 'none', label: 'No verse' },
+      ...VERSES.map((v) => ({ value: v.value, label: v.label, tradition: v.tradition })),
+      { value: 'custom', label: 'Enter my own' },
+    ],
+  },
+
+  // Shown only when the couple chose "Enter my own". The reference is
+  // required so every verse on a Safwah site can be checked against its
+  // source — that is the whole safeguard, so it is enforced at publish.
+  {
+    key: 'verseText',
+    label: 'The verse',
+    group: 'faith',
+    type: 'textarea',
+    required: true,
+    maxLength: 900,
+    help: 'Paste it exactly as it appears in your copy',
+    showWhen: [
+      { key: 'faith', equals: ['muslim', 'christian'] },
+      { key: 'verseKey', equals: ['custom'] },
+    ],
+  },
+  {
+    key: 'verseTranslation',
+    label: 'Translation',
+    group: 'faith',
+    type: 'textarea',
+    maxLength: 900,
+    help: 'Leave blank if the verse above is already in English',
+    showWhen: [
+      { key: 'faith', equals: ['muslim', 'christian'] },
+      { key: 'verseKey', equals: ['custom'] },
+    ],
+  },
+  {
+    key: 'verseSource',
+    label: 'Chapter and verse',
+    group: 'faith',
+    type: 'text',
+    required: true,
+    maxLength: 120,
+    placeholder: 'Surah Ar-Rum 30:21  \u00b7  or  \u00b7  1 Corinthians 13:4',
+    showWhen: [
+      { key: 'faith', equals: ['muslim', 'christian'] },
+      { key: 'verseKey', equals: ['custom'] },
+    ],
+  },
+
+  // Story
+  { key: 'story', label: 'How you met', group: 'story', type: 'textarea', maxLength: 1200 },
+
+  // Photos
+  { key: 'heroPhoto', label: 'Main photo', group: 'photos', type: 'image' },
+  { key: 'gallery', label: 'Gallery', group: 'photos', type: 'gallery', max: 12 },
+
+  // Details
+  {
+    key: 'schedule',
+    label: 'Order of the day',
+    group: 'details',
+    type: 'list',
+    max: 8,
+    addLabel: 'Add an item',
+    itemFields: [
+      { key: 'time', label: 'Time', type: 'time' },
+      { key: 'title', label: 'What happens', type: 'text', maxLength: 60 },
+      { key: 'description', label: 'Note', type: 'text', maxLength: 120 },
+    ],
+  },
+  { key: 'dressCode', label: 'Dress code', group: 'details', type: 'text', maxLength: 160 },
+  { key: 'hashtag', label: 'Hashtag', group: 'details', type: 'text', maxLength: 60, placeholder: '#AishaAndYusuf' },
+
+  // Settings
+  { key: 'accent', label: 'Accent colour', group: 'settings', type: 'color', default: '#9A7634' },
+  { key: 'showCountdown', label: 'Show countdown', group: 'settings', type: 'boolean', default: true },
+  { key: 'rsvpEnabled', label: 'Collect RSVPs', group: 'settings', type: 'boolean', default: true },
+  { key: 'rsvpDeadline', label: 'RSVP closes on', group: 'settings', type: 'date' },
+]

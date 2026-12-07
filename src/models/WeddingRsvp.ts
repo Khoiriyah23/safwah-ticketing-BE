@@ -1,0 +1,87 @@
+import { Schema, model, type HydratedDocument, type Model, Types } from 'mongoose'
+
+/**
+ * A guest's response to a wedding site.
+ *
+ * Kept in its own collection rather than embedded in the site, so a popular
+ * wedding cannot grow the site document past Mongo's limit and the owner's
+ * RSVP list can be paged and exported on its own.
+ */
+
+export type RsvpAttending = 'yes' | 'no' | 'maybe'
+
+export interface IWeddingRsvp {
+  site: Types.ObjectId
+  guestName: string
+  phone: string | null
+  email: string | null
+  attending: RsvpAttending
+  // Total people coming, including the person responding.
+  guests: number
+  message: string | null
+  createdAt: Date
+  updatedAt: Date
+}
+
+export type WeddingRsvpDocument = HydratedDocument<IWeddingRsvp>
+type WeddingRsvpModel = Model<IWeddingRsvp>
+
+const weddingRsvpSchema = new Schema<IWeddingRsvp, WeddingRsvpModel>(
+  {
+    site: {
+      type: Schema.Types.ObjectId,
+      ref: 'WeddingSite',
+      required: true,
+    },
+
+    guestName: {
+      type: String,
+      required: true,
+      trim: true,
+      maxlength: 120,
+    },
+
+    phone: {
+      type: String,
+      default: null,
+      trim: true,
+      maxlength: 40,
+    },
+
+    email: {
+      type: String,
+      default: null,
+      lowercase: true,
+      trim: true,
+      maxlength: 160,
+    },
+
+    attending: {
+      type: String,
+      enum: ['yes', 'no', 'maybe'],
+      required: true,
+    },
+
+    guests: {
+      type: Number,
+      default: 1,
+      min: 1,
+      max: 10,
+    },
+
+    message: {
+      type: String,
+      default: null,
+      trim: true,
+      maxlength: 600,
+    },
+  },
+  { timestamps: true }
+)
+
+// The owner's RSVP list, newest first, and the export.
+weddingRsvpSchema.index({ site: 1, createdAt: -1 })
+
+const WeddingRsvp = model<IWeddingRsvp, WeddingRsvpModel>('WeddingRsvp', weddingRsvpSchema)
+
+export default WeddingRsvp
