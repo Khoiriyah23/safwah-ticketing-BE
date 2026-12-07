@@ -25,6 +25,10 @@ export const env = {
   // quota exceeded).
   plunkApiKey: process.env.PLUNK_API_KEY,
   frontendUrl: required('FRONTEND_URL'),
+  // Wedding sites live at {slug}.{this}. Deliberately not required() — a
+  // missing value would only break wedding links, and should not stop the
+  // API booting for ticketing.
+  weddingRootDomain: process.env.WEDDING_ROOT_DOMAIN ?? 'safwahtickets.com',
   cloudinaryUrl: required('CLOUDINARY_URL'),
 
   // Deliberately NOT required() — the API reference is a peripheral feature,

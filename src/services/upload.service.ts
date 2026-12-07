@@ -6,6 +6,31 @@ cloudinary.config({
 })
 
 /**
+ * Signed parameters for a direct browser upload.
+ *
+ * Wedding galleries run to a dozen photos per couple. Sending those through
+ * the VPS costs bandwidth and time for no benefit, so the browser uploads
+ * straight to Cloudinary and we store only the returned URL. The signature
+ * is what stops anyone uploading into our account unasked.
+ */
+export const signUploadParams = (folder: string) => {
+  const timestamp = Math.round(Date.now() / 1000)
+  const config = cloudinary.config()
+
+  if (!config.api_secret || !config.api_key || !config.cloud_name) {
+    throw new Error('Cloudinary is not configured; cannot sign an upload')
+  }
+
+  return {
+    cloudName: config.cloud_name,
+    apiKey: config.api_key,
+    timestamp,
+    folder,
+    signature: cloudinary.utils.api_sign_request({ folder, timestamp }, config.api_secret),
+  }
+}
+
+/**
  * Uploads an image buffer to Cloudinary and returns its public URL.
  * Used for event cover images and organizer profile logos.
  */

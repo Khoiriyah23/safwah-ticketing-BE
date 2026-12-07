@@ -1,0 +1,577 @@
+import type { RequestHandler } from 'express'
+import { Types } from 'mongoose'
+import WeddingSite, { type WeddingSiteDocument } from '../models/WeddingSite'
+import type { UserDocument } from '../models/User'
+import WeddingRsvp from '../models/WeddingRsvp'
+import { env } from '../config/env'
+import { getTemplate, listTemplates, resolveVerse } from '../templates/registry'
+import { missingRequired, schemaToZod } from '../templates/schemaToZod'
+import { defaultContent } from '../templates/types'
+import { checkSlug, normalizeSlug } from '../utils/weddingSlug'
+import { z } from 'zod'
+import { csvCell } from './application.controller'
+import { signUploadParams } from '../services/upload.service'
+import { watDateString } from '../utils/date'
+
+const siteUrl = (slug: string): string => `https://${slug}.${env.weddingRootDomain}`
+
+const DUPLICATE_KEY = 11000
+
+/**
+ * Flattens whichever verse the couple chose into one shape, so the renderer
+ * never has to know whether it came from our library or from them. Resolved
+ * at publish, which means editing the library later cannot change a site
+ * that is already live.
+ */
+const withResolvedVerse = (content: Record<string, unknown>): Record<string, unknown> => {
+  const out = { ...content }
+
+  if (content.faith === 'none' || !content.faith) {
+    out.verse = null
+    return out
+  }
+
+  if (content.verseKey === 'custom') {
+    out.verse = content.verseText
+      ? {
+          text: content.verseText,
+          translation: content.verseTranslation || null,
+          source: content.verseSource || null,
+        }
+      : null
+    return out
+  }
+
+  const entry = resolveVerse(content.verseKey)
+  out.verse = entry
+    ? { text: entry.text, translation: entry.translation, source: entry.source }
+    : null
+  return out
+}
+
+/**
+ * Finds a site the caller is allowed to touch.
+ *
+ * Returns null both when the site does not exist and when it belongs to
+ * somebody else, deliberately — the API should never confirm that a site
+ * exists to a person who does not own it.
+ */
+const findOwned = async (
+  siteId: string,
+  user: UserDocument
+): Promise<WeddingSiteDocument | null> => {
+  if (!Types.ObjectId.isValid(siteId)) return null
+
+  const site = await WeddingSite.findById(siteId)
+  if (!site) return null
+
+  const isOwner = site.user.toString() === user._id.toString()
+  if (!isOwner && user.role !== 'admin') return null
+
+  return site
+}
+
+const notFound = { success: false, message: 'Wedding site not found' }
+
+// @route   GET /api/weddings/templates
+// @desc    Every template the builder can offer, with its field definitions
+export const getTemplates: RequestHandler = async (_req, res, next) => {
+  try {
+    res.status(200).json({ success: true, templates: listTemplates() })
+  } catch (error) {
+    next(error)
+  }
+}
+
+interface CreateSiteBody {
+  templateId?: string
+}
+
+// @route   POST /api/weddings/sites
+// @desc    Start a new wedding site as a draft, pre-filled with the
+//          template's defaults so the preview is never blank
+export const createSite: RequestHandler<unknown, unknown, CreateSiteBody> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const template = getTemplate(String(req.body.templateId ?? ''))
+    if (!template) {
+      return res.status(400).json({ success: false, message: 'Choose a template to start from' })
+    }
+
+    const site = await WeddingSite.create({
+      user: req.user!._id,
+      templateId: template.id,
+      templateVersion: template.version,
+      draftContent: defaultContent(template),
+    })
+
+    res.status(201).json({ success: true, site })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   GET /api/weddings/sites
+// @desc    The caller's own sites, most recently worked on first
+export const listMySites: RequestHandler = async (req, res, next) => {
+  try {
+    const sites = await WeddingSite.find({ user: req.user!._id }).sort({ updatedAt: -1 })
+    res.status(200).json({ success: true, count: sites.length, sites })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   GET /api/weddings/sites/:siteId
+export const getSite: RequestHandler<{ siteId: string }> = async (req, res, next) => {
+  try {
+    const site = await findOwned(req.params.siteId, req.user!)
+    if (!site) return res.status(404).json(notFound)
+
+    res.status(200).json({ success: true, site })
+  } catch (error) {
+    next(error)
+  }
+}
+
+interface UpdateDraftBody {
+  draftContent?: unknown
+}
+
+// @route   PATCH /api/weddings/sites/:siteId
+// @desc    Save the draft. Called constantly by autosave, so it validates
+//          loosely — half-finished work has to be storable.
+export const updateDraft: RequestHandler<{ siteId: string }, unknown, UpdateDraftBody> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const site = await findOwned(req.params.siteId, req.user!)
+    if (!site) return res.status(404).json(notFound)
+
+    const template = getTemplate(site.templateId)
+    if (!template) {
+      return res
+        .status(409)
+        .json({ success: false, message: 'This site uses a template that is no longer available' })
+    }
+
+    const parsed = schemaToZod(template, 'draft').safeParse(req.body.draftContent ?? {})
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        message: 'Some details could not be saved',
+        issues: parsed.error.issues.map((i) => ({ field: String(i.path[0] ?? ''), message: i.message })),
+      })
+    }
+
+    // Replaced rather than merged: the builder always sends the whole draft,
+    // and a merge would make it impossible to clear a field.
+    site.draftContent = parsed.data as Record<string, unknown>
+    await site.save()
+
+    res.status(200).json({ success: true, site })
+  } catch (error) {
+    next(error)
+  }
+}
+
+interface SwitchTemplateBody {
+  templateId?: string
+}
+
+// @route   PATCH /api/weddings/sites/:siteId/template
+// @desc    Change template, keeping everything the new one also accepts.
+//          Both starter templates share a field set, so in practice nothing
+//          is lost — but the code does not assume that.
+export const switchTemplate: RequestHandler<
+  { siteId: string },
+  unknown,
+  SwitchTemplateBody
+> = async (req, res, next) => {
+  try {
+    const site = await findOwned(req.params.siteId, req.user!)
+    if (!site) return res.status(404).json(notFound)
+
+    const template = getTemplate(String(req.body.templateId ?? ''))
+    if (!template) {
+      return res.status(400).json({ success: false, message: 'That template does not exist' })
+    }
+
+    if (template.id === site.templateId) {
+      return res.status(200).json({ success: true, site })
+    }
+
+    // Validating the old content against the new template strips anything it
+    // does not accept; defaults fill in whatever the new template adds.
+    const carried = schemaToZod(template, 'draft').safeParse(site.draftContent)
+
+    site.templateId = template.id
+    site.templateVersion = template.version
+    site.draftContent = {
+      ...defaultContent(template),
+      ...((carried.success ? carried.data : {}) as Record<string, unknown>),
+    }
+
+    await site.save()
+
+    res.status(200).json({ success: true, site })
+  } catch (error) {
+    next(error)
+  }
+}
+
+interface SlugQuery {
+  slug?: string
+  siteId?: string
+}
+
+// @route   GET /api/weddings/slugs/check?slug=&siteId=
+// @desc    Live availability while the couple types. Offers alternatives
+//          when the one they wanted is gone.
+export const checkSlugAvailability: RequestHandler<
+  unknown,
+  unknown,
+  unknown,
+  SlugQuery
+> = async (req, res, next) => {
+  try {
+    const slug = normalizeSlug(String(req.query.slug ?? ''))
+    const verdict = checkSlug(slug)
+
+    if (!verdict.ok) {
+      return res
+        .status(200)
+        .json({ success: true, available: false, reason: verdict.reason, message: verdict.message })
+    }
+
+    const existing = await WeddingSite.findOne({ slug }).select('_id')
+    const isOwnSite =
+      existing && req.query.siteId && existing._id.toString() === String(req.query.siteId)
+
+    if (!existing || isOwnSite) {
+      return res.status(200).json({ success: true, available: true })
+    }
+
+    // Offer something close rather than just saying no.
+    const year = new Date().getFullYear()
+    const candidates = [`${slug}-${year}`, `${slug}-wedding`, `${slug}1`].filter(
+      (s) => checkSlug(s).ok
+    )
+    const taken = await WeddingSite.find({ slug: { $in: candidates } }).select('slug')
+    const takenSet = new Set(taken.map((t) => t.slug))
+
+    res.status(200).json({
+      success: true,
+      available: false,
+      reason: 'taken',
+      message: 'That link is already in use',
+      suggestions: candidates.filter((s) => !takenSet.has(s)),
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+interface SetSlugBody {
+  slug?: string
+}
+
+// @route   PATCH /api/weddings/sites/:siteId/slug
+// @desc    Claim or change the link. Changing one on a published site breaks
+//          every invitation already shared, so the builder warns first — the
+//          API allows it and returns the previous value so it can be shown.
+export const setSlug: RequestHandler<{ siteId: string }, unknown, SetSlugBody> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const site = await findOwned(req.params.siteId, req.user!)
+    if (!site) return res.status(404).json(notFound)
+
+    const slug = normalizeSlug(String(req.body.slug ?? ''))
+    const verdict = checkSlug(slug)
+    if (!verdict.ok) {
+      return res.status(400).json({ success: false, reason: verdict.reason, message: verdict.message })
+    }
+
+    const previous = site.slug
+    site.slug = slug
+
+    try {
+      await site.save()
+    } catch (err) {
+      // The unique index is the real arbiter — two couples can claim the same
+      // link in the same instant and only one write can win.
+      if (typeof err === 'object' && err !== null && (err as { code?: number }).code === DUPLICATE_KEY) {
+        return res
+          .status(409)
+          .json({ success: false, reason: 'taken', message: 'Someone just claimed that link' })
+      }
+      throw err
+    }
+
+    res.status(200).json({ success: true, site, previousSlug: previous, url: siteUrl(slug) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   POST /api/weddings/sites/:siteId/publish
+export const publishSite: RequestHandler<{ siteId: string }> = async (req, res, next) => {
+  try {
+    const site = await findOwned(req.params.siteId, req.user!)
+    if (!site) return res.status(404).json(notFound)
+
+    if (!site.slug) {
+      return res
+        .status(409)
+        .json({ success: false, message: 'Choose your link before publishing' })
+    }
+
+    const template = getTemplate(site.templateId)
+    if (!template) {
+      return res
+        .status(409)
+        .json({ success: false, message: 'This site uses a template that is no longer available' })
+    }
+
+    const draft = site.draftContent as Record<string, unknown>
+    const parsed = schemaToZod(template, 'publish').safeParse(draft)
+
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        message: 'A few details are still needed',
+        missing: missingRequired(template, draft),
+        issues: parsed.error.issues.map((i) => ({ field: String(i.path[0] ?? ''), message: i.message })),
+      })
+    }
+
+    site.publishedContent = withResolvedVerse(parsed.data as Record<string, unknown>)
+    site.status = 'published'
+    site.publishedAt = new Date()
+    site.templateVersion = template.version
+    await site.save()
+
+    // TODO (Phase 4): purge the edge cache for this slug so the new version
+    // is live immediately rather than at the end of its TTL.
+
+    res.status(200).json({ success: true, site, url: siteUrl(site.slug) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   POST /api/weddings/sites/:siteId/unpublish
+// @desc    Takes the site offline. publishedContent is kept so republishing
+//          is instant and nothing the couple wrote is lost.
+export const unpublishSite: RequestHandler<{ siteId: string }> = async (req, res, next) => {
+  try {
+    const site = await findOwned(req.params.siteId, req.user!)
+    if (!site) return res.status(404).json(notFound)
+
+    site.status = 'draft'
+    site.publishedAt = null
+    await site.save()
+
+    res.status(200).json({ success: true, site })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   DELETE /api/weddings/sites/:siteId
+export const deleteSite: RequestHandler<{ siteId: string }> = async (req, res, next) => {
+  try {
+    const site = await findOwned(req.params.siteId, req.user!)
+    if (!site) return res.status(404).json(notFound)
+
+    // RSVPs live in their own collection, so they have to go explicitly.
+    await WeddingRsvp.deleteMany({ site: site._id })
+    await site.deleteOne()
+
+    res.status(200).json({ success: true, message: 'Wedding site deleted' })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   POST /api/weddings/sites/:siteId/upload-signature
+// @desc    Lets the browser upload one image straight to Cloudinary. Scoped
+//          to this site's own folder so a signature cannot be reused to
+//          write anywhere else in the account.
+export const getUploadSignature: RequestHandler<{ siteId: string }> = async (req, res, next) => {
+  try {
+    const site = await findOwned(req.params.siteId, req.user!)
+    if (!site) return res.status(404).json(notFound)
+
+    res.status(200).json({ success: true, upload: signUploadParams(`safwah/weddings/${site.id}`) })
+  } catch (error) {
+    next(error)
+  }
+}
+
+const rsvpSchema = z.object({
+  guestName: z.string().trim().min(1, 'Please tell us your name').max(120),
+  phone: z.string().trim().max(40).optional().or(z.literal('')),
+  email: z.string().trim().email('That email does not look right').max(160).optional().or(z.literal('')),
+  attending: z.enum(['yes', 'no', 'maybe']),
+  guests: z.coerce.number().int().min(1).max(10).default(1),
+  message: z.string().trim().max(600).optional().or(z.literal('')),
+  // Hidden in the form and never filled by a person. Bots fill everything.
+  website: z.string().max(200).optional(),
+})
+
+// @route   POST /api/weddings/sites/:siteId/rsvp
+// @desc    PUBLIC. Open only while the site is live, RSVPs are switched on,
+//          and the deadline has not passed.
+export const submitRsvp: RequestHandler<{ siteId: string }> = async (req, res, next) => {
+  try {
+    if (!Types.ObjectId.isValid(req.params.siteId)) {
+      return res.status(404).json(notFound)
+    }
+
+    const site = await WeddingSite.findById(req.params.siteId)
+    if (!site || site.status !== 'published' || !site.publishedContent) {
+      return res.status(404).json(notFound)
+    }
+
+    const content = site.publishedContent as Record<string, unknown>
+
+    if (content.rsvpEnabled === false) {
+      return res.status(409).json({ success: false, message: 'This couple is not collecting RSVPs' })
+    }
+
+    const deadline = typeof content.rsvpDeadline === 'string' ? content.rsvpDeadline : null
+    if (deadline && watDateString() > deadline) {
+      return res
+        .status(409)
+        .json({ success: false, message: 'RSVPs for this wedding have closed' })
+    }
+
+    const parsed = rsvpSchema.safeParse(req.body)
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        message: parsed.error.issues[0]?.message ?? 'Please check your details',
+      })
+    }
+
+    // Accept and discard rather than reject, so a bot learns nothing.
+    if (parsed.data.website) {
+      return res.status(201).json({ success: true, message: 'Thank you' })
+    }
+
+    await WeddingRsvp.create({
+      site: site._id,
+      guestName: parsed.data.guestName,
+      phone: parsed.data.phone || null,
+      email: parsed.data.email || null,
+      attending: parsed.data.attending,
+      guests: parsed.data.attending === 'no' ? 1 : parsed.data.guests,
+      message: parsed.data.message || null,
+    })
+
+    res.status(201).json({ success: true, message: 'Thank you, your response has been recorded' })
+  } catch (error) {
+    next(error)
+  }
+}
+
+interface RsvpQuery {
+  format?: string
+}
+
+// @route   GET /api/weddings/sites/:siteId/rsvps?format=csv
+export const listRsvps: RequestHandler<{ siteId: string }, unknown, unknown, RsvpQuery> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const site = await findOwned(req.params.siteId, req.user!)
+    if (!site) return res.status(404).json(notFound)
+
+    const rsvps = await WeddingRsvp.find({ site: site._id }).sort({ createdAt: -1 })
+
+    if (req.query.format === 'csv') {
+      const header = ['Name', 'Attending', 'Guests', 'Phone', 'Email', 'Message', 'Responded']
+        .map(csvCell)
+        .join(',')
+
+      const rows = rsvps.map((r) =>
+        [
+          r.guestName,
+          r.attending,
+          String(r.guests),
+          r.phone ?? '',
+          r.email ?? '',
+          r.message ?? '',
+          r.createdAt.toISOString(),
+        ]
+          .map(csvCell)
+          .join(',')
+      )
+
+      const filename = `rsvps-${site.slug ?? site.id}.csv`
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
+      // The BOM is what makes Excel read this as UTF-8 rather than mangling
+      // any name with an accent in it.
+      return res.send(`\uFEFF${[header, ...rows].join('\n')}`)
+    }
+
+    const attending = rsvps.filter((r) => r.attending === 'yes')
+
+    res.status(200).json({
+      success: true,
+      count: rsvps.length,
+      totals: {
+        yes: attending.length,
+        no: rsvps.filter((r) => r.attending === 'no').length,
+        maybe: rsvps.filter((r) => r.attending === 'maybe').length,
+        headcount: attending.reduce((sum, r) => sum + r.guests, 0),
+      },
+      rsvps,
+    })
+  } catch (error) {
+    next(error)
+  }
+}
+
+// @route   GET /api/weddings/public/:slug
+// @desc    PUBLIC. What the edge renderer fetches to build a wedding page.
+//          Returns published content only — a draft is invisible here.
+export const getPublishedSite: RequestHandler<{ slug: string }> = async (req, res, next) => {
+  try {
+    const slug = normalizeSlug(String(req.params.slug ?? ''))
+
+    const site = await WeddingSite.findOne({ slug, status: 'published' }).select(
+      'slug templateId templateVersion publishedContent publishedAt'
+    )
+
+    if (!site || !site.publishedContent) {
+      return res.status(404).json({ success: false, message: 'No wedding site at that link' })
+    }
+
+    res.status(200).json({
+      success: true,
+      site: {
+        id: site.id,
+        slug: site.slug,
+        templateId: site.templateId,
+        templateVersion: site.templateVersion,
+        content: site.publishedContent,
+        publishedAt: site.publishedAt,
+      },
+    })
+  } catch (error) {
+    next(error)
+  }
+}

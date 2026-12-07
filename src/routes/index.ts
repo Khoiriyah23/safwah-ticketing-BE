@@ -13,6 +13,7 @@ import analyticsRoutes from './analytics.routes'
 import eventSlugRoutes from './eventSlug.routes'
 import eventExtrasRoutes from './eventExtras.routes'
 import onlineGateRoutes from './onlineGate.routes'
+import weddingRoutes from './wedding.routes'
 
 // Everything here is mounted under /api in app.ts
 const router = Router()
@@ -35,4 +36,5 @@ router.use('/analytics', analyticsRoutes)
 router.use('/event-slugs', eventSlugRoutes)
 router.use('/event-extras', eventExtrasRoutes)
 router.use('/live', onlineGateRoutes)
+router.use('/weddings', weddingRoutes)
 export default router
