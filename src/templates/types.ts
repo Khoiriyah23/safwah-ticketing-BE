@@ -45,9 +45,15 @@ export type GalleryField = FieldBase & { type: 'gallery'; max: number }
 export interface ListItemField {
   key: string
   label: string
-  type: 'text' | 'time' | 'textarea'
+  type: 'text' | 'time' | 'textarea' | 'color' | 'select'
   placeholder?: string
   maxLength?: number
+  /** Enforced per row at publish, and only on rows the couple actually filled. */
+  required?: boolean
+  /** Required when type is 'select'; ignored otherwise. */
+  options?: SelectOption[]
+  /** Starting value for a 'color' or 'select' item in a newly added row. */
+  default?: string
 }
 
 export type ListField = FieldBase & {

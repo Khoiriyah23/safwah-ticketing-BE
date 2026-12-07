@@ -14,6 +14,8 @@ export const GROUPS: TemplateGroup[] = [
   { id: 'story', label: 'Your story' },
   { id: 'photos', label: 'Photos' },
   { id: 'details', label: 'Details for guests' },
+  { id: 'contacts', label: 'Who guests can call', help: 'Shown with a copy button beside each number' },
+  { id: 'faq', label: 'Questions guests ask' },
   { id: 'settings', label: 'Settings' },
 ]
 
@@ -82,64 +84,68 @@ export const COMMON_FIELDS: FieldDef[] = [
       { value: 'christian', label: 'Christian \u2014 wedding' },
     ],
   },
-  {
-    key: 'verseKey',
-    label: 'Verse',
-    group: 'faith',
-    type: 'select',
-    default: 'none',
-    showWhen: [{ key: 'faith', equals: ['muslim', 'christian'] }],
-    options: [
-      { value: 'none', label: 'No verse' },
-      ...VERSES.map((v) => ({ value: v.value, label: v.label, tradition: v.tradition })),
-      { value: 'custom', label: 'Enter my own' },
-    ],
-  },
 
-  // Shown only when the couple chose "Enter my own". The reference is
-  // required so every verse on a Safwah site can be checked against its
-  // source — that is the whole safeguard, so it is enforced at publish.
+  // Verses and hadith. A row either names an entry from the reviewed list or
+  // carries the couple's own words. Either way the full text is frozen into
+  // the site at publish, so editing this library can never alter a page that
+  // is already live.
   {
-    key: 'verseText',
-    label: 'The verse',
+    key: 'verses',
+    label: 'Verses and hadith',
     group: 'faith',
-    type: 'textarea',
-    required: true,
-    maxLength: 900,
-    help: 'Paste it exactly as it appears in your copy',
-    showWhen: [
-      { key: 'faith', equals: ['muslim', 'christian'] },
-      { key: 'verseKey', equals: ['custom'] },
-    ],
-  },
-  {
-    key: 'verseTranslation',
-    label: 'Translation',
-    group: 'faith',
-    type: 'textarea',
-    maxLength: 900,
-    help: 'Leave blank if the verse above is already in English',
-    showWhen: [
-      { key: 'faith', equals: ['muslim', 'christian'] },
-      { key: 'verseKey', equals: ['custom'] },
-    ],
-  },
-  {
-    key: 'verseSource',
-    label: 'Chapter and verse',
-    group: 'faith',
-    type: 'text',
-    required: true,
-    maxLength: 120,
-    placeholder: 'Surah Ar-Rum 30:21  \u00b7  or  \u00b7  1 Corinthians 13:4',
-    showWhen: [
-      { key: 'faith', equals: ['muslim', 'christian'] },
-      { key: 'verseKey', equals: ['custom'] },
+    type: 'list',
+    max: 4,
+    addLabel: 'Add a verse',
+    help: 'Choose from the reviewed list, or enter your own with its source',
+    showWhen: [{ key: 'faith', equals: ['muslim', 'christian'] }],
+    itemFields: [
+      {
+        key: 'pick',
+        label: 'Choose',
+        type: 'select',
+        default: 'custom',
+        options: [
+          ...VERSES.map((v) => ({ value: v.value, label: v.label, tradition: v.tradition })),
+          { value: 'custom', label: 'Enter my own' },
+        ],
+      },
+      { key: 'text', label: 'The words', type: 'textarea', maxLength: 900, required: true },
+      {
+        key: 'translation',
+        label: 'Translation',
+        type: 'textarea',
+        maxLength: 900,
+        placeholder: 'Leave blank if the words above are already in English',
+      },
+      {
+        key: 'source',
+        label: 'Chapter and verse',
+        type: 'text',
+        maxLength: 120,
+        required: true,
+        placeholder: 'Surah Ar-Rum 30:21',
+      },
     ],
   },
 
   // Story
   { key: 'story', label: 'How you met', group: 'story', type: 'textarea', maxLength: 1200 },
+  {
+    key: 'letter1',
+    label: 'A note from the first partner',
+    group: 'story',
+    type: 'textarea',
+    maxLength: 1500,
+    help: 'Optional. Their own words, in their own voice.',
+  },
+  {
+    key: 'letter2',
+    label: 'A note from the second partner',
+    group: 'story',
+    type: 'textarea',
+    maxLength: 1500,
+    help: 'Optional',
+  },
 
   // Photos
   { key: 'heroPhoto', label: 'Main photo', group: 'photos', type: 'image' },
@@ -161,7 +167,56 @@ export const COMMON_FIELDS: FieldDef[] = [
   },
   { key: 'dressCode', label: 'Dress code', group: 'details', type: 'text', maxLength: 160 },
   { key: 'hashtag', label: 'Hashtag', group: 'details', type: 'text', maxLength: 60, placeholder: '#AishaAndYusuf' },
+  {
+    key: 'colours',
+    label: 'Colours of the day',
+    group: 'details',
+    type: 'list',
+    max: 6,
+    addLabel: 'Add a colour',
+    help: 'Shown as swatches beside the written dress code',
+    itemFields: [
+      { key: 'label', label: 'Name', type: 'text', maxLength: 24, placeholder: 'Lavender' },
+      { key: 'hex', label: 'Colour', type: 'color', default: '#CDBCE8' },
+    ],
+  },
+  {
+    key: 'asoEbi',
+    label: 'Aso Ebi',
+    group: 'details',
+    type: 'textarea',
+    maxLength: 500,
+    help: 'Leave blank if you are not running aso ebi',
+  },
 
+  // Contacts
+  {
+    key: 'contacts',
+    label: 'Enquiry contacts',
+    group: 'contacts',
+    type: 'list',
+    max: 5,
+    addLabel: 'Add a contact',
+    itemFields: [
+      { key: 'name', label: 'Name', type: 'text', maxLength: 80, placeholder: 'Mrs. Islamiyah Imran' },
+      { key: 'phone', label: 'Phone', type: 'text', maxLength: 24, placeholder: '0703 351 9642' },
+      { key: 'role', label: 'Which side', type: 'text', maxLength: 40, placeholder: "Bride's family" },
+    ],
+  },
+
+  // Questions guests ask
+  {
+    key: 'faq',
+    label: 'Questions and answers',
+    group: 'faq',
+    type: 'list',
+    max: 10,
+    addLabel: 'Add a question',
+    itemFields: [
+      { key: 'question', label: 'Question', type: 'text', maxLength: 140, placeholder: 'Can I come with my children?' },
+      { key: 'answer', label: 'Answer', type: 'textarea', maxLength: 600 },
+    ],
+  },
   // Settings
   { key: 'accent', label: 'Accent colour', group: 'settings', type: 'color', default: '#9A7634' },
   { key: 'showCountdown', label: 'Show countdown', group: 'settings', type: 'boolean', default: true },

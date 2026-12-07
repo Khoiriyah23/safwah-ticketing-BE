@@ -18,34 +18,35 @@ const siteUrl = (slug: string): string => `https://${slug}.${env.weddingRootDoma
 const DUPLICATE_KEY = 11000
 
 /**
- * Flattens whichever verse the couple chose into one shape, so the renderer
- * never has to know whether it came from our library or from them. Resolved
- * at publish, which means editing the library later cannot change a site
- * that is already live.
+ * Flattens each verse row into the words that will be rendered.
+ *
+ * A row naming a library entry is replaced by that entry's text, so the
+ * published site carries the words themselves rather than a key. Editing the
+ * library afterwards cannot change a page that is already live.
  */
-const withResolvedVerse = (content: Record<string, unknown>): Record<string, unknown> => {
+const withResolvedVerses = (content: Record<string, unknown>): Record<string, unknown> => {
   const out = { ...content }
 
   if (content.faith === 'none' || !content.faith) {
-    out.verse = null
+    out.verses = []
     return out
   }
 
-  if (content.verseKey === 'custom') {
-    out.verse = content.verseText
-      ? {
-          text: content.verseText,
-          translation: content.verseTranslation || null,
-          source: content.verseSource || null,
-        }
-      : null
-    return out
-  }
+  const rows = Array.isArray(content.verses) ? (content.verses as Record<string, unknown>[]) : []
 
-  const entry = resolveVerse(content.verseKey)
-  out.verse = entry
-    ? { text: entry.text, translation: entry.translation, source: entry.source }
-    : null
+  out.verses = rows
+    .map((row) => {
+      const entry = row.pick === 'custom' ? null : resolveVerse(row.pick)
+      if (entry) return { text: entry.text, translation: entry.translation, source: entry.source }
+      if (!row.text) return null
+      return {
+        text: String(row.text),
+        translation: row.translation ? String(row.translation) : null,
+        source: row.source ? String(row.source) : null,
+      }
+    })
+    .filter(Boolean)
+
   return out
 }
 
@@ -353,7 +354,7 @@ export const publishSite: RequestHandler<{ siteId: string }> = async (req, res, 
       })
     }
 
-    site.publishedContent = withResolvedVerse(parsed.data as Record<string, unknown>)
+    site.publishedContent = withResolvedVerses(parsed.data as Record<string, unknown>)
     site.status = 'published'
     site.publishedAt = new Date()
     site.templateVersion = template.version
