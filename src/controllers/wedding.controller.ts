@@ -5,7 +5,7 @@ import type { UserDocument } from '../models/User'
 import WeddingRsvp from '../models/WeddingRsvp'
 import WeddingWish from '../models/WeddingWish'
 import { env } from '../config/env'
-import { getTemplate, listTemplates, resolveVerse } from '../templates/registry'
+import { getTemplate, listTemplates, listVerses, resolveVerse } from '../templates/registry'
 import { missingRequired, schemaToZod } from '../templates/schemaToZod'
 import { defaultContent } from '../templates/types'
 import { checkSlug, normalizeSlug } from '../utils/weddingSlug'
@@ -79,7 +79,7 @@ const notFound = { success: false, message: 'Wedding site not found' }
 // @desc    Every template the builder can offer, with its field definitions
 export const getTemplates: RequestHandler = async (_req, res, next) => {
   try {
-    res.status(200).json({ success: true, templates: listTemplates() })
+    res.status(200).json({ success: true, templates: listTemplates(), verses: listVerses() })
   } catch (error) {
     next(error)
   }
