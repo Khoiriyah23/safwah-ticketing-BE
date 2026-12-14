@@ -18,6 +18,10 @@ export interface IWeddingSite {
   templateVersion: number
   // Null until the couple claims one. Becomes {slug}.safwahtickets.com.
   slug: string | null
+  // Every link this site has been published under. Kept so invitations
+  // already shared keep working, and reserved so no one else can claim one
+  // and inherit another couple's guests.
+  pastSlugs: string[]
   status: WeddingSiteStatus
   // Shape is defined by the chosen template's field schema, so it is stored
   // as-is and validated against that schema on write, not here.
@@ -64,6 +68,11 @@ const weddingSiteSchema = new Schema<IWeddingSite, WeddingSiteModel>(
       type: Number,
       default: 1,
       min: 1,
+    },
+
+    pastSlugs: {
+      type: [String],
+      default: [],
     },
 
     slug: {
@@ -132,6 +141,9 @@ const weddingSiteSchema = new Schema<IWeddingSite, WeddingSiteModel>(
 
 // A couple's own list.
 weddingSiteSchema.index({ user: 1, updatedAt: -1 })
+
+// Resolving an old link. Sparse because most sites never change theirs.
+weddingSiteSchema.index({ pastSlugs: 1 }, { sparse: true })
 
 // Unique only among sites that have actually claimed a slug. A plain unique
 // index would reject every draft after the first, because they all have null.

@@ -17,6 +17,14 @@ import { watDateString } from '../utils/date'
 
 const siteUrl = (slug: string): string => `https://${slug}.${env.weddingRootDomain}`
 
+/**
+ * Whoever holds this link, now or formerly. A link a published site has used
+ * stays reserved: releasing it would send that couple's guests — still holding
+ * the original WhatsApp message — to a stranger's wedding.
+ */
+const siteHolding = (slug: string) =>
+  WeddingSite.findOne({ $or: [{ slug }, { pastSlugs: slug }] }).select('_id slug')
+
 const DUPLICATE_KEY = 11000
 
 /**
@@ -252,7 +260,7 @@ export const checkSlugAvailability: RequestHandler<
         .json({ success: true, available: false, reason: verdict.reason, message: verdict.message })
     }
 
-    const existing = await WeddingSite.findOne({ slug }).select('_id')
+    const existing = await siteHolding(slug)
     const isOwnSite =
       existing && req.query.siteId && existing._id.toString() === String(req.query.siteId)
 
@@ -265,8 +273,10 @@ export const checkSlugAvailability: RequestHandler<
     const candidates = [`${slug}-${year}`, `${slug}-wedding`, `${slug}1`].filter(
       (s) => checkSlug(s).ok
     )
-    const taken = await WeddingSite.find({ slug: { $in: candidates } }).select('slug')
-    const takenSet = new Set(taken.map((t) => t.slug))
+    const taken = await WeddingSite.find({
+      $or: [{ slug: { $in: candidates } }, { pastSlugs: { $in: candidates } }],
+    }).select('slug pastSlugs')
+    const takenSet = new Set(taken.flatMap((t) => [t.slug, ...t.pastSlugs]))
 
     res.status(200).json({
       success: true,
@@ -303,7 +313,24 @@ export const setSlug: RequestHandler<{ siteId: string }, unknown, SetSlugBody> =
       return res.status(400).json({ success: false, reason: verdict.reason, message: verdict.message })
     }
 
+    // The unique index only guards the current slug, so a link another couple
+    // has retired has to be checked explicitly.
+    const holder = await siteHolding(slug)
+    if (holder && holder._id.toString() !== site._id.toString()) {
+      return res
+        .status(409)
+        .json({ success: false, reason: 'taken', message: 'That link is already in use' })
+    }
+
     const previous = site.slug
+    // Remember it only if invitations could already be out there. A draft
+    // that has never been published has shared nothing.
+    if (previous && previous !== slug && site.publishedAt) {
+      site.pastSlugs = Array.from(new Set([...site.pastSlugs, previous]))
+    }
+    // Reclaiming their own former link: it is current again, so it is no
+    // longer past.
+    site.pastSlugs = site.pastSlugs.filter((s) => s !== slug)
     site.slug = slug
 
     try {
@@ -739,6 +766,14 @@ export const getPublishedPage: RequestHandler<{ slug: string }> = async (req, re
     )
 
     if (!site?.publishedHtml) {
+      // An invitation shared under an older link. Send the guest on rather
+      // than showing them nothing — they are usually looking at a WhatsApp
+      // message from months ago.
+      const moved = await WeddingSite.findOne({ pastSlugs: slug, status: 'published' }).select(
+        'slug'
+      )
+      if (moved?.slug) return res.redirect(301, siteUrl(moved.slug))
+
       return res.status(404).type('text/plain').send('No wedding site at that link')
     }
 
