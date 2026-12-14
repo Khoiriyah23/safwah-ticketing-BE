@@ -352,6 +352,58 @@ export const setSlug: RequestHandler<{ siteId: string }, unknown, SetSlugBody> =
   }
 }
 
+// @route   POST /api/weddings/sites/:siteId/preview
+// @desc    The couple's draft, rendered by the same function publishing uses.
+//          Stores nothing. This is the only honest way to show a preview:
+//          anything that renders separately will eventually disagree with what
+//          publishes, and the couple finds out from a guest.
+export const previewSite: RequestHandler<
+  { siteId: string },
+  unknown,
+  { draftContent?: unknown }
+> = async (req, res, next) => {
+  try {
+    const site = await findOwned(req.params.siteId, req.user!)
+    if (!site) return res.status(404).json(notFound)
+
+    const template = getTemplate(site.templateId)
+    const render = getRenderer(site.templateId)
+    if (!template || !render) {
+      return res
+        .status(409)
+        .json({ success: false, message: 'This design is no longer available' })
+    }
+
+    // Draft mode: a half-finished site has to preview. Parsing rather than
+    // rendering the body as it arrived also means the preview cannot show a
+    // field the server would strip on save.
+    const parsed = schemaToZod(template, 'draft').safeParse(
+      req.body.draftContent ?? site.draftContent ?? {}
+    )
+    if (!parsed.success) {
+      return res.status(400).json({ success: false, message: 'Some details could not be shown' })
+    }
+
+    const content = withResolvedVerses(parsed.data as Record<string, unknown>)
+
+    const html = render({
+      content: content as WeddingContent,
+      siteId: site.id,
+      // No slug yet is normal here — most couples preview before claiming one.
+      slug: site.slug ?? 'preview',
+      // No apiBase: the RSVP form renders disabled and ships no script, so a
+      // draft can never collect a real reply.
+      mode: 'preview',
+    })
+
+    res.setHeader('Content-Type', 'text/html; charset=utf-8')
+    res.setHeader('Cache-Control', 'no-store')
+    res.status(200).send(html)
+  } catch (error) {
+    next(error)
+  }
+}
+
 // @route   POST /api/weddings/sites/:siteId/publish
 export const publishSite: RequestHandler<{ siteId: string }> = async (req, res, next) => {
   try {

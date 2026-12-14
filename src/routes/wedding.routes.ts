@@ -6,6 +6,7 @@ import {
   getSite,
   getTemplates,
   listMySites,
+  previewSite,
   publishSite,
   setSlug,
   switchTemplate,
@@ -63,6 +64,7 @@ router.patch('/sites/:siteId/template', protect, switchTemplate)
 router.get('/slugs/check', protect, checkSlugAvailability)
 
 router.patch('/sites/:siteId/slug', protect, setSlug)
+router.post('/sites/:siteId/preview', protect, previewSite)
 router.post('/sites/:siteId/publish', protect, publishSite)
 router.post('/sites/:siteId/unpublish', protect, unpublishSite)
 router.delete('/sites/:siteId', protect, deleteSite)
