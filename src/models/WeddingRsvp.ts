@@ -16,6 +16,10 @@ export interface IWeddingRsvp {
   phone: string | null
   email: string | null
   attending: RsvpAttending
+  /** Which partner invited them. Null when the template does not ask. */
+  side: 'partner1' | 'partner2' | null
+  /** How they know the couple, in the guest's own words. */
+  relationship: string | null
   // Total people coming, including the person responding.
   guests: number
   message: string | null
@@ -60,6 +64,19 @@ const weddingRsvpSchema = new Schema<IWeddingRsvp, WeddingRsvpModel>(
       type: String,
       enum: ['yes', 'no', 'maybe'],
       required: true,
+    },
+
+    side: {
+      type: String,
+      enum: ['partner1', 'partner2', null],
+      default: null,
+    },
+
+    relationship: {
+      type: String,
+      default: null,
+      trim: true,
+      maxlength: 80,
     },
 
     guests: {
