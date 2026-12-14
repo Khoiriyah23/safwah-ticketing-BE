@@ -8,8 +8,8 @@ import {
   img,
   isRtl,
   mapsUrl,
+  palette,
   rsvpOpen,
-  safeColor,
    scheduleItems,
   startIso,
   SUBMISSION_ID_FIELD,
@@ -29,8 +29,8 @@ import {
  *   - mode 'preview', where the RSVP form must be visible but inert
  */
 
-const INK = '#2B2721'
-const DEEP = '#14120F'
+// The template's own background, and now only a starting point: the couple
+// can change it to anything, and palette() works the rest out from there.
 const CREAM = '#F7F2E8'
 
 /** First letters, for the seal. Falls back to nothing rather than to junk. */
@@ -45,7 +45,7 @@ const titleOf = (c: WeddingContent): string => coupleNames(c) || 'A wedding invi
 export const renderClassicGold: TemplateRenderer = ({ content, siteId, mode, apiBase }: RenderOptions) => {
   const c = content ?? {}
   const preview = mode === 'preview'
-  const accent = safeColor(c.accent, '#9A7634')
+  const p = palette(c, '#9A7634', CREAM)
 
   /** In the builder, show the couple where a field will land. Never on a live page. */
   const ph = (value: string | undefined, placeholder: string): string =>
@@ -327,10 +327,10 @@ ${hero ? `<meta property="og:image" content="${esc(img(c.heroPhoto, 'f_auto,q_au
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?${fonts}&display=swap">
 <style>
-:root{--accent:${accent};--deep:${DEEP};--cream:${CREAM};--ink:${INK};--line:rgba(0,0,0,.12)}
+:root{--accent:${p.accent};--deep:${p.deep};--page:${p.bg};--cream:${p.onDeep};--ink:${p.ink};--line:${p.line}}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{margin:0;background:var(--cream);color:var(--ink);
+body{margin:0;background:var(--page);color:var(--ink);
   font:400 16px/1.75 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
   -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 img{max-width:100%;display:block}

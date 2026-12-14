@@ -64,6 +64,12 @@ describe.each(BACKGROUNDS)('on a %s background', (_name, background) => {
     expect(ratio(p.deep, p.bg)).toBeGreaterThanOrEqual(target(5.5, p.bg))
   })
 
+  it('keeps text on the dark band readable', () => {
+    // classic-gold paints text onto a band of --deep. That text cannot use
+    // the page background, because the couple may have made the page dark too.
+    expect(ratio(p.onDeep, p.deep)).toBeGreaterThanOrEqual(4.5)
+  })
+
   it('returns the background the couple actually chose', () => {
     expect(p.bg).toBe(background)
   })

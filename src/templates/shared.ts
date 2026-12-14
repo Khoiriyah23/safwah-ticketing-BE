@@ -182,6 +182,8 @@ export interface Palette {
   ink: string
   line: string
   card: string
+  /** Legible against `deep` — for text sitting on a dark band. */
+  onDeep: string
 }
 
 export const palette = (
@@ -194,10 +196,16 @@ export const palette = (
   const dark = luminance(bg) < 0.35
   const away = dark ? '#ffffff' : '#000000'
 
+  const deep = legible(mix(chosen, away, 0.35), bg, 5.5)
+
   return {
     accent: legible(chosen, bg, 4.5),
     bg,
-    deep: legible(mix(chosen, away, 0.35), bg, 5.5),
+    deep,
+    // Whichever end reads better on the deep band. A template that paints
+    // text onto that band cannot use the page background for it: the couple
+    // may have made the page dark too.
+    onDeep: contrast('#ffffff', deep) >= contrast('#000000', deep) ? '#ffffff' : '#000000',
     // Body text keeps a trace of the couple's background rather than being
     // flat grey, then is pushed until it clears the stricter 7:1 ratio.
     ink: legible(mix(bg, away, 0.86), bg, 7),
