@@ -56,6 +56,12 @@ export interface ListItemField {
    * publishSite resolves them — but a custom one does.
    */
   requiredWhen?: { key: string; equals: string[] }
+  /**
+   * Show this item only when another item in the SAME row holds one of these
+   * values. The builder uses it. Validation does not need it, because
+   * requiredWhen already governs what is demanded.
+   */
+  showWhen?: { key: string; equals: string[] }
   /** Required when type is 'select'; ignored otherwise. */
   options?: SelectOption[]
   /** Starting value for a 'color' or 'select' item in a newly added row. */

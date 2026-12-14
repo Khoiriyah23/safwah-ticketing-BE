@@ -140,6 +140,7 @@ export const COMMON_FIELDS: FieldDef[] = [  { key: 'rsvpEnabled', label: 'Collec
         type: 'textarea',
         maxLength: 900,
         requiredWhen: { key: 'pick', equals: ['custom'] },
+        showWhen: { key: 'pick', equals: ['custom'] },
       },
       {
         key: 'translation',
@@ -147,6 +148,7 @@ export const COMMON_FIELDS: FieldDef[] = [  { key: 'rsvpEnabled', label: 'Collec
         type: 'textarea',
         maxLength: 900,
         placeholder: 'Leave blank if the words above are already in English',
+        showWhen: { key: 'pick', equals: ['custom'] },
       },
       {
         key: 'source',
@@ -154,6 +156,7 @@ export const COMMON_FIELDS: FieldDef[] = [  { key: 'rsvpEnabled', label: 'Collec
         type: 'text',
         maxLength: 120,
         requiredWhen: { key: 'pick', equals: ['custom'] },
+        showWhen: { key: 'pick', equals: ['custom'] },
         placeholder: 'Surah Ar-Rum 30:21',
       },
     ],
