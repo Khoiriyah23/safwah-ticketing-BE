@@ -17,6 +17,19 @@ import type { TemplateDef } from './types'
 
 export type TemplateId = 'classic-gold' | 'boarding-pass'
 
+/**
+ * A template's own colours become the couple's starting point. They may
+ * change either to anything at all; the renderer works out readable text
+ * from whatever they choose.
+ */
+const withColours = (accent: string, background: string) =>
+  COMMON_FIELDS.map((f) => {
+    if (f.type !== 'color') return f
+    if (f.key === 'accent') return { ...f, default: accent }
+    if (f.key === 'background') return { ...f, default: background }
+    return f
+  })
+
 const TEMPLATES: (TemplateDef & { id: TemplateId })[] = [
   {
     id: 'classic-gold',
@@ -25,9 +38,7 @@ const TEMPLATES: (TemplateDef & { id: TemplateId })[] = [
     version: 1,
     thumbnail: '/templates/classic-gold.jpg',
     groups: GROUPS,
-    fields: COMMON_FIELDS.map((f) =>
-      f.key === 'accent' && f.type === 'color' ? { ...f, default: '#9A7634' } : f
-    ),
+    fields: withColours('#9A7634', '#F7F2E8'),
   },
   {
     id: 'boarding-pass',
@@ -38,9 +49,7 @@ const TEMPLATES: (TemplateDef & { id: TemplateId })[] = [
     thumbnail: '/templates/boarding-pass.jpg',
     groups: [...GROUPS, JOURNEY_GROUP],
     fields: [
-      ...COMMON_FIELDS.map((f) =>
-        f.key === 'accent' && f.type === 'color' ? { ...f, default: '#6B4E9B' } : f
-      ),
+      ...withColours('#6B4E9B', '#EFE9F7'),
       ...BOARDING_FIELDS,
     ],
   },

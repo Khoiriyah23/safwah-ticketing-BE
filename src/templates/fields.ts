@@ -253,6 +253,14 @@ export const COMMON_FIELDS: FieldDef[] = [  { key: 'rsvpEnabled', label: 'Collec
   },
   // Settings
   { key: 'accent', label: 'Accent colour', group: 'settings', type: 'color', default: '#9A7634' },
+  {
+    key: 'background',
+    label: 'Background colour',
+    group: 'settings',
+    type: 'color',
+    default: '#F7F2E8',
+    help: 'Any colour you like. The writing adjusts itself to stay readable on it.',
+  },
   { key: 'showCountdown', label: 'Show countdown', group: 'settings', type: 'boolean', default: true },
   { key: 'rsvpEnabled', label: 'Collect RSVPs', group: 'settings', type: 'boolean', default: true },
   {

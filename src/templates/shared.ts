@@ -93,6 +93,119 @@ export const scheduleItems = (content: WeddingContent): ScheduleItem[] =>
 export const galleryImages = (content: WeddingContent): string[] =>
   (content.gallery ?? []).filter((url) => typeof url === 'string' && url.length > 0).slice(0, 12)
 
+// ---------------------------------------------------------------------------
+// Colour
+//
+// A couple can choose any background they like, so no text colour can be
+// fixed in the template. Everything that must stay readable is derived from
+// their two choices and checked against WCAG contrast — a deep burgundy page
+// gets light writing without anyone having to think about it.
+// ---------------------------------------------------------------------------
+
+type Rgb = [number, number, number]
+
+const toRgb = (hex: string): Rgb => [
+  parseInt(hex.slice(1, 3), 16),
+  parseInt(hex.slice(3, 5), 16),
+  parseInt(hex.slice(5, 7), 16),
+]
+
+const toHex = (rgb: Rgb): string =>
+  '#' +
+  rgb
+    .map((n) => Math.round(Math.max(0, Math.min(255, n))).toString(16).padStart(2, '0'))
+    .join('')
+
+/** Blend toward another colour. 0 keeps a, 1 returns b. */
+const mix = (a: string, b: string, amount: number): string => {
+  const from = toRgb(a)
+  const to = toRgb(b)
+  const t = Math.max(0, Math.min(1, amount))
+  return toHex([
+    from[0] + (to[0] - from[0]) * t,
+    from[1] + (to[1] - from[1]) * t,
+    from[2] + (to[2] - from[2]) * t,
+  ])
+}
+
+/** WCAG relative luminance. */
+const luminance = (hex: string): number => {
+  const [r, g, b] = toRgb(hex).map((n) => {
+    const s = n / 255
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+const contrast = (a: string, b: string): number => {
+  const [x, y] = [luminance(a), luminance(b)]
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+}
+
+/**
+ * Nudges a colour toward whichever end the background is not, until it is
+ * legible on it. A colour that already reads comes back untouched, so a
+ * couple's choice is only overridden when it would otherwise disappear.
+ */
+const legible = (colour: string, on: string, ratio: number): string => {
+  if (contrast(colour, on) >= ratio) return colour
+
+  // Try both directions rather than guessing one from the background's
+  // luminance. A mid-tone background like sage sits below any sensible
+  // "is it dark" threshold yet can only be cleared by going darker, not
+  // lighter — guessing picked white and capped out at 2.6:1.
+  let best = colour
+  let bestRatio = contrast(colour, on)
+
+  for (const towards of ['#000000', '#ffffff']) {
+    for (let step = 1; step <= 20; step += 1) {
+      const candidate = mix(colour, towards, step / 20)
+      const reached = contrast(candidate, on)
+      if (reached >= ratio) return candidate
+      if (reached > bestRatio) {
+        best = candidate
+        bestRatio = reached
+      }
+    }
+  }
+
+  // Some backgrounds cannot carry the target at all — a mid grey tops out
+  // around 5:1 against anything. Return the most readable colour available
+  // rather than pretending, and never silently change what they chose.
+  return best
+}
+
+export interface Palette {
+  accent: string
+  bg: string
+  deep: string
+  ink: string
+  line: string
+  card: string
+}
+
+export const palette = (
+  content: WeddingContent,
+  fallbackAccent: string,
+  fallbackBackground: string
+): Palette => {
+  const chosen = safeColor(content.accent, fallbackAccent)
+  const bg = safeColor(content.background, fallbackBackground)
+  const dark = luminance(bg) < 0.35
+  const away = dark ? '#ffffff' : '#000000'
+
+  return {
+    accent: legible(chosen, bg, 4.5),
+    bg,
+    deep: legible(mix(chosen, away, 0.35), bg, 5.5),
+    // Body text keeps a trace of the couple's background rather than being
+    // flat grey, then is pushed until it clears the stricter 7:1 ratio.
+    ink: legible(mix(bg, away, 0.86), bg, 7),
+    line: dark ? 'rgba(255,255,255,.16)' : 'rgba(0,0,0,.12)',
+    card: dark ? mix(bg, '#ffffff', 0.1) : '#ffffff',
+  }
+}
+
 export const coupleNames = (content: WeddingContent): string =>
   [content.partner1, content.partner2].filter(Boolean).join(' & ')
 

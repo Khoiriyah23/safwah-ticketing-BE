@@ -8,6 +8,7 @@ import {
   img,
   isRtl,
   mapsUrl,
+  palette,
   rsvpOpen,
   safeColor,
   scheduleItems,
@@ -28,9 +29,9 @@ import {
  * invitation still renders and the FAQ still opens.
  */
 
-const DEEP = '#2F1B50'
+// The template's own background, and now only a starting point: the couple
+// can change it to anything, and palette() works the rest out from there.
 const SKY = '#EFE9F7'
-const INK = '#2E2440'
 
 const initialsOf = (c: WeddingContent): string[] =>
   [c.partner1, c.partner2].map((n) => (n ?? '').trim().charAt(0).toUpperCase()).filter(Boolean)
@@ -41,7 +42,7 @@ const ics = (value: string): string => value.replace(/([,;\\])/g, '\\$1').replac
 export const renderBoardingPass: TemplateRenderer = ({ content, siteId, mode, apiBase }: RenderOptions) => {
   const c = content ?? {}
   const preview = mode === 'preview'
-  const accent = safeColor(c.accent, '#6B4E9B')
+  const p = palette(c, '#6B4E9B', SKY)
 
   const has = (v: string | undefined): boolean => Boolean(v && v.trim())
   const ph = (v: string | undefined, placeholder: string): string =>
@@ -428,7 +429,7 @@ ${c.heroPhoto ? `<meta property="og:image" content="${esc(img(c.heroPhoto, 'f_au
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?${fonts}&display=swap">
 <style>
-:root{--accent:${accent};--deep:${DEEP};--sky:${SKY};--ink:${INK};--line:rgba(47,27,80,.14);--card:#fff}
+:root{--accent:${p.accent};--deep:${p.deep};--sky:${p.bg};--ink:${p.ink};--line:${p.line};--card:${p.card}}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
 body{margin:0;background:var(--sky);color:var(--ink);
