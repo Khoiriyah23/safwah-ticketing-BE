@@ -214,6 +214,84 @@ export const palette = (
   }
 }
 
+// ---------------------------------------------------------------------------
+// Type
+//
+// A typed-in font name cannot work: the page loads specific families from
+// Google Fonts, so anything else falls back to Times New Roman without
+// telling anyone. These are real pairings — a face for the names, one for
+// reading, one for the flourishes — each checked against both layouts.
+// ---------------------------------------------------------------------------
+
+export interface FontSet {
+  label: string
+  /** Google Fonts query fragments, without the leading ? or display=swap. */
+  query: string
+  display: string
+  body: string
+  script: string
+}
+
+const SANS = 'ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif'
+
+const FONT_SETS: Record<string, FontSet> = {
+  editorial: {
+    label: 'Editorial — crisp and modern',
+    query: 'family=DM+Serif+Display&family=Outfit:wght@300;400;500;600&family=Great+Vibes',
+    display: '"DM Serif Display",Georgia,serif',
+    body: `"Outfit",${SANS}`,
+    script: '"Great Vibes",cursive',
+  },
+  timeless: {
+    label: 'Timeless — fine and formal',
+    query:
+      'family=Cormorant+Garamond:wght@300;400;500;600&family=Jost:wght@300;400;500&family=Pinyon+Script',
+    display: '"Cormorant Garamond",Georgia,"Times New Roman",serif',
+    body: `"Jost",${SANS}`,
+    script: '"Pinyon Script",cursive',
+  },
+  dramatic: {
+    label: 'Dramatic — high contrast',
+    query:
+      'family=Bodoni+Moda:wght@400;500;600&family=Jost:wght@300;400;500&family=Italianno',
+    display: '"Bodoni Moda",Didot,Georgia,serif',
+    body: `"Jost",${SANS}`,
+    script: '"Italianno",cursive',
+  },
+  warm: {
+    label: 'Warm — friendly and open',
+    query:
+      'family=Playfair+Display:wght@400;500;600&family=Lato:wght@300;400;700&family=Dancing+Script:wght@400;700',
+    display: '"Playfair Display",Georgia,serif',
+    body: `"Lato",${SANS}`,
+    script: '"Dancing Script",cursive',
+  },
+  gentle: {
+    label: 'Gentle — soft and rounded',
+    query:
+      'family=Lora:wght@400;500;600&family=Nunito+Sans:wght@300;400;600&family=Parisienne',
+    display: '"Lora",Georgia,serif',
+    body: `"Nunito Sans",${SANS}`,
+    script: '"Parisienne",cursive',
+  },
+  regal: {
+    label: 'Regal — carved and classical',
+    query: 'family=Marcellus&family=Karla:wght@300;400;500&family=Allura',
+    display: '"Marcellus",Georgia,serif',
+    body: `"Karla",${SANS}`,
+    script: '"Allura",cursive',
+  },
+}
+
+/** For the builder's dropdown, so the names live in one place. */
+export const FONT_OPTIONS = Object.entries(FONT_SETS).map(([value, set]) => ({
+  value,
+  label: set.label,
+}))
+
+export const fontsFor = (content: WeddingContent): FontSet =>
+  FONT_SETS[String(content.fonts ?? '')] ?? FONT_SETS.editorial
+
 export const coupleNames = (content: WeddingContent): string =>
   [content.partner1, content.partner2].filter(Boolean).join(' & ')
 

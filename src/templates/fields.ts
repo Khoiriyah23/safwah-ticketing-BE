@@ -1,3 +1,4 @@
+import { FONT_OPTIONS } from './shared'
 import type { FieldDef, TemplateGroup } from './types'
 
 /**
@@ -260,6 +261,14 @@ export const COMMON_FIELDS: FieldDef[] = [  { key: 'rsvpEnabled', label: 'Collec
     type: 'color',
     default: '#F7F2E8',
     help: 'Any colour you like. The writing adjusts itself to stay readable on it.',
+  },
+  {
+    key: 'fonts',
+    label: 'Lettering',
+    group: 'settings',
+    type: 'select',
+    default: 'editorial',
+    options: FONT_OPTIONS,
   },
   { key: 'showCountdown', label: 'Show countdown', group: 'settings', type: 'boolean', default: true },
   { key: 'rsvpEnabled', label: 'Collect RSVPs', group: 'settings', type: 'boolean', default: true },

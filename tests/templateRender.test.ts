@@ -89,6 +89,18 @@ describe.each(listTemplates().map((t) => t.id))('%s', (templateId) => {
     expect(html).not.toContain('" onload="alert(2)')
   })
 
+  it('applies the lettering the couple chose', () => {
+    const html = render({
+      content: { ...complete, fonts: 'dramatic' } as unknown as WeddingContent,
+      ...options,
+    })
+    // Both halves have to land: the family in the Google Fonts request, and
+    // the family in the CSS that uses it.
+    expect(html).toContain('Bodoni+Moda')
+    expect(html).toContain('Bodoni Moda')
+    expect(html).toContain('Italianno')
+  })
+
   it('carries a submission key so a double tap is not a second guest', () => {
     const html = render({ content: complete, ...options })
     expect(html).toContain('name="submissionId"')

@@ -2,6 +2,7 @@ import type { RenderOptions, TemplateRenderer, WeddingContent } from './content'
 import {
   coupleNames,
   esc,
+  fontsFor,
   formatDate,
   galleryImages,
   googleCalendarUrl,
@@ -46,6 +47,7 @@ export const renderClassicGold: TemplateRenderer = ({ content, siteId, mode, api
   const c = content ?? {}
   const preview = mode === 'preview'
   const p = palette(c, '#9A7634', CREAM)
+  const f = fontsFor(c)
 
   /** In the builder, show the couple where a field will land. Never on a live page. */
   const ph = (value: string | undefined, placeholder: string): string =>
@@ -72,9 +74,7 @@ export const renderClassicGold: TemplateRenderer = ({ content, siteId, mode, api
 
   // Amiri is only loaded when there is right-to-left text on the page. A
   // Christian couple, or one who chose no verse, never downloads an Arabic face.
-  const fonts = anyRtl
-      ? 'family=Amiri:wght@400;700&family=Cormorant+Garamond:wght@300;400;500;600'
-    : 'family=Cormorant+Garamond:wght@300;400;500;600'
+  const fonts = anyRtl ? `family=Amiri:wght@400;700&${f.query}` : f.query
 
   const description = [names, dateLong, c.venueName].filter(Boolean).join(' \u00B7 ')
 
@@ -327,14 +327,15 @@ ${hero ? `<meta property="og:image" content="${esc(img(c.heroPhoto, 'f_auto,q_au
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?${fonts}&display=swap">
 <style>
-:root{--accent:${p.accent};--deep:${p.deep};--page:${p.bg};--cream:${p.onDeep};--ink:${p.ink};--line:${p.line}}
+:root{--accent:${p.accent};--deep:${p.deep};--page:${p.bg};--cream:${p.onDeep};--ink:${p.ink};--line:${p.line};
+  --display:${f.display};--body:${f.body};--script:${f.script}}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
 body{margin:0;background:var(--page);color:var(--ink);
-  font:400 16px/1.75 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
+  font:400 16px/1.75 var(--body);
   -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
 img{max-width:100%;display:block}
-h1,h2,.display,.folio-name,.card-names,.dress{font-family:"Cormorant Garamond",Georgia,"Times New Roman",serif;font-weight:300}
+h1,h2,.display,.folio-name,.card-names,.dress{font-family:var(--display);font-weight:300}
 h1{font-size:clamp(2.6rem,11vw,4.4rem);line-height:1.04;margin:0;letter-spacing:-.01em}
 h2{font-size:clamp(1.6rem,6vw,2.3rem);line-height:1.2;margin:.1rem 0 .6rem}
 .wrap{max-width:680px;margin:0 auto;padding:0 26px}
@@ -361,7 +362,7 @@ h2{font-size:clamp(1.6rem,6vw,2.3rem);line-height:1.2;margin:.1rem 0 .6rem}
   box-shadow:0 0 0 1px var(--accent),0 0 0 7px var(--cream),0 0 0 8px var(--line)}
 .arch.photo img{width:100%;height:100%;object-fit:cover}
 
-.seal{font-family:"Cormorant Garamond",Georgia,serif;font-size:1.05rem;letter-spacing:.34em;
+.seal{font-family:var(--display);font-size:1.05rem;letter-spacing:.34em;
   color:var(--accent);margin:0;padding-left:.34em}
 .seal.sm{font-size:.9rem}
 
@@ -381,14 +382,14 @@ header.hero .tagline{margin:14px 0 0;font-size:1.02rem;opacity:.72}
 
 .families{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center}
 .families p{margin:0;font-size:1.06rem}
-.amp{color:var(--accent);font-family:"Cormorant Garamond",serif;font-size:1.4rem}
+.amp{color:var(--accent);font-family:var(--script);font-size:2rem;line-height:1}
 
 .when{text-align:center}
-.when .big{font-family:"Cormorant Garamond",serif;font-size:clamp(1.9rem,8vw,2.8rem);font-weight:300;margin:0}
+.when .big{font-family:var(--display);font-size:clamp(1.9rem,8vw,2.8rem);font-weight:300;margin:0}
 .when .at{margin:8px 0 0;letter-spacing:.2em;text-transform:uppercase;font-size:.74rem;color:var(--accent)}
 #cd{display:flex;justify-content:center;gap:22px;margin:28px 0 0;flex-wrap:wrap}
 #cd span{display:flex;flex-direction:column;align-items:center;min-width:58px}
-#cd b{font-family:"Cormorant Garamond",serif;font-size:1.9rem;font-weight:400;line-height:1}
+#cd b{font-family:var(--display);font-size:1.9rem;font-weight:400;line-height:1}
 #cd i{font-style:normal;font-size:.62rem;letter-spacing:.2em;text-transform:uppercase;opacity:.55;margin-top:6px}
 
 .addr{margin:0 0 6px;white-space:pre-line}
@@ -448,7 +449,7 @@ button[type=submit][disabled]{opacity:.5;cursor:default}
 .note.err{color:#A3341F;opacity:1}
 
 footer{text-align:center;padding:46px 26px 60px;border-top:1px solid var(--line);margin-top:30px}
-.hash{font-family:"Cormorant Garamond",serif;font-size:1.5rem;color:var(--accent);margin:0 0 10px}
+.hash{font-family:var(--script);font-size:1.9rem;color:var(--accent);margin:0 0 10px}
 .credit{font-size:.66rem;letter-spacing:.2em;text-transform:uppercase;opacity:.4;margin:0}
 .credit a{color:inherit}
 </style>

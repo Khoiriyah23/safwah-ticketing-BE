@@ -82,6 +82,7 @@ export interface WeddingContent {
 
   accent?: string
   background?: string
+  fonts?: string
   showCountdown?: boolean
   rsvpEnabled?: boolean
   rsvpDeadline?: string

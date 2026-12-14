@@ -2,6 +2,7 @@ import type { RenderOptions, TemplateRenderer, WeddingContent } from './content'
 import {
   coupleNames,
   esc,
+  fontsFor,
   formatDate,
   galleryImages,
   googleCalendarUrl,
@@ -43,6 +44,7 @@ export const renderBoardingPass: TemplateRenderer = ({ content, siteId, mode, ap
   const c = content ?? {}
   const preview = mode === 'preview'
   const p = palette(c, '#6B4E9B', SKY)
+  const f = fontsFor(c)
 
   const has = (v: string | undefined): boolean => Boolean(v && v.trim())
   const ph = (v: string | undefined, placeholder: string): string =>
@@ -110,10 +112,10 @@ export const renderBoardingPass: TemplateRenderer = ({ content, siteId, mode, ap
   }
 
   const fonts = [
-    'family=DM+Serif+Display',
-    'family=Outfit:wght@300;400;500;600',
+    f.query,
+    // Space Mono stays whatever the couple chooses: the ticket lettering is
+    // the template, not a preference.
     'family=Space+Mono:wght@400;700',
-    'family=Great+Vibes',
     ...(anyRtl ? ['family=Amiri:wght@400;700'] : []),
   ].join('&')
 
@@ -429,14 +431,15 @@ ${c.heroPhoto ? `<meta property="og:image" content="${esc(img(c.heroPhoto, 'f_au
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?${fonts}&display=swap">
 <style>
-:root{--accent:${p.accent};--deep:${p.deep};--sky:${p.bg};--ink:${p.ink};--line:${p.line};--card:${p.card}}
+:root{--accent:${p.accent};--deep:${p.deep};--sky:${p.bg};--ink:${p.ink};--line:${p.line};--card:${p.card};
+  --display:${f.display};--body:${f.body};--script:${f.script}}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
 body{margin:0;background:var(--sky);color:var(--ink);
-  font:300 16px/1.75 "Outfit",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  font:300 16px/1.75 var(--body);
   -webkit-font-smoothing:antialiased;overflow-x:hidden}
 img{max-width:100%;display:block}
-h1,h2,h3,.big{font-family:"DM Serif Display",Georgia,serif;font-weight:400;letter-spacing:-.005em}
+h1,h2,h3,.big{font-family:var(--display);font-weight:400;letter-spacing:-.005em}
 h1{font-size:clamp(2.7rem,12vw,4.2rem);line-height:1.02;margin:0}
 h2{font-size:clamp(1.7rem,6.5vw,2.4rem);line-height:1.15;margin:.1rem 0 1.3rem;color:var(--deep)}
 h3{font-size:1.35rem;margin:0 0 .8rem;color:var(--deep)}
@@ -462,7 +465,7 @@ header.hero{padding:64px 22px 10px;text-align:center;position:relative}
 .bismillah{font-family:"Amiri",serif;font-size:1.45rem;color:var(--accent);margin:26px 0 0;direction:rtl}
 .families{margin:26px 0 6px;font-size:.62rem;letter-spacing:.3em;text-transform:uppercase;color:var(--accent)}
 .name-a{color:var(--accent)}
-.amp{font-family:"Great Vibes",cursive;font-size:clamp(2rem,8vw,2.8rem);color:var(--accent);line-height:1;display:block;margin:2px 0}
+.amp{font-family:var(--script);font-size:clamp(2rem,8vw,2.8rem);color:var(--accent);line-height:1;display:block;margin:2px 0}
 .lede{max-width:30rem;margin:20px auto 0;opacity:.8}
 .lede b{font-weight:500;color:var(--deep)}
 
@@ -474,7 +477,7 @@ header.hero{padding:64px 22px 10px;text-align:center;position:relative}
 .route{display:flex;align-items:flex-start;gap:10px;margin:0 0 24px}
 .end{min-width:76px}
 .end.right{text-align:right;margin-left:auto}
-.end b{display:block;font-family:"DM Serif Display",serif;font-size:2.1rem;line-height:1;color:var(--deep);font-weight:400}
+.end b{display:block;font-family:var(--display);font-size:2.1rem;line-height:1;color:var(--deep);font-weight:400}
 .end i{display:block;font-style:normal;font-size:.55rem;letter-spacing:.18em;text-transform:uppercase;opacity:.5;margin-top:5px}
 .arc{flex:1;height:34px;margin-top:6px;border-top:1px dashed var(--line);border-radius:50%/100% 100% 0 0;position:relative}
 .arc span{position:absolute;left:50%;top:-11px;transform:translateX(-50%);color:var(--accent);font-size:1rem}
@@ -491,10 +494,10 @@ header.hero{padding:64px 22px 10px;text-align:center;position:relative}
 .departs{text-align:center;padding:48px 22px 10px}
 #cd{display:flex;justify-content:center;gap:20px;flex-wrap:wrap;margin:18px 0 0}
 #cd span{display:flex;flex-direction:column;align-items:center;min-width:54px}
-#cd b{font-family:"DM Serif Display",serif;font-size:2rem;font-weight:400;line-height:1;color:var(--deep)}
+#cd b{font-family:var(--display);font-size:2rem;font-weight:400;line-height:1;color:var(--deep)}
 #cd i{font-style:normal;font-size:.55rem;letter-spacing:.2em;text-transform:uppercase;opacity:.5;margin-top:6px}
-.today{font-family:"DM Serif Display",serif;font-size:1.7rem;color:var(--deep);margin:14px 0 0}
-.tags{text-align:center;padding:24px 22px 40px;font-family:"Great Vibes",cursive;font-size:1.4rem;color:var(--accent)}
+.today{font-family:var(--display);font-size:1.7rem;color:var(--deep);margin:14px 0 0}
+.tags{text-align:center;padding:24px 22px 40px;font-family:var(--script);font-size:1.4rem;color:var(--accent)}
 
 /* Sky band */
 .sky{position:relative;background:linear-gradient(180deg,#E6DCF5 0%,#F4EFFB 100%);padding:66px 0;overflow:hidden}
@@ -593,8 +596,8 @@ button[type=submit][disabled]{opacity:.5;cursor:default}
 
 footer{background:var(--deep);color:#fff;text-align:center;padding:56px 22px 110px}
 footer .duaa{font-family:"Amiri",serif;font-size:1.3rem;direction:rtl;margin:0 0 26px;opacity:.9}
-footer .fnames{font-family:"DM Serif Display",serif;font-size:2rem;line-height:1.15;margin:0}
-footer .famp{font-family:"Great Vibes",cursive;font-size:1.7rem;color:#C9B2F2;display:block}
+footer .fnames{font-family:var(--display);font-size:2rem;line-height:1.15;margin:0}
+footer .famp{font-family:var(--script);font-size:1.7rem;color:#C9B2F2;display:block}
 footer .meta{margin:18px 0 0;font-family:"Space Mono",monospace;font-size:.58rem;letter-spacing:.18em;text-transform:uppercase;opacity:.6}
 footer .credit{margin:28px 0 0;font-size:.56rem;letter-spacing:.2em;text-transform:uppercase;opacity:.4}
 footer .credit a{color:inherit}
