@@ -23,6 +23,10 @@ export interface IWeddingRsvp {
   // Total people coming, including the person responding.
   guests: number
   message: string | null
+  // Generated once per form load in the browser. A guest who taps twice, or
+  // whose connection drops after the write already landed, sends the same
+  // value — so the repeat is recognised instead of inflating the headcount.
+  submissionId: string | null
   createdAt: Date
   updatedAt: Date
 }
@@ -92,12 +96,28 @@ const weddingRsvpSchema = new Schema<IWeddingRsvp, WeddingRsvpModel>(
       trim: true,
       maxlength: 600,
     },
+
+    submissionId: {
+      type: String,
+      default: null,
+      trim: true,
+      maxlength: 64,
+    },
   },
   { timestamps: true }
 )
 
 // The owner's RSVP list, newest first, and the export.
 weddingRsvpSchema.index({ site: 1, createdAt: -1 })
+
+// Partial, so the rows with no key — a guest with scripting off, an older
+// invitation — do not all collide on null. The database is the arbiter
+// deliberately: checking first and then writing leaves a window between the
+// two, which is exactly the double-tap this is meant to catch.
+weddingRsvpSchema.index(
+  { site: 1, submissionId: 1 },
+  { unique: true, partialFilterExpression: { submissionId: { $type: 'string' } } }
+)
 
 const WeddingRsvp = model<IWeddingRsvp, WeddingRsvpModel>('WeddingRsvp', weddingRsvpSchema)
 
