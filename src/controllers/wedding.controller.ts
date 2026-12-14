@@ -725,32 +725,57 @@ export const listRsvps: RequestHandler<{ siteId: string }, unknown, unknown, Rsv
   }
 }
 
-// @route   GET /api/weddings/public/:slug
-// @desc    PUBLIC. What the edge renderer fetches to build a wedding page.
-//          Returns published content only — a draft is invisible here.
-export const getPublishedSite: RequestHandler<{ slug: string }> = async (req, res, next) => {
+// @route   GET /api/weddings/page/:slug
+// @desc    PUBLIC. The invitation itself, as bytes. The page was rendered once
+//          at publish, so this route reads a document and writes a string — no
+//          template code runs here, which is what stops a template change from
+//          altering a page that is already out there.
+export const getPublishedPage: RequestHandler<{ slug: string }> = async (req, res, next) => {
   try {
     const slug = normalizeSlug(String(req.params.slug ?? ''))
 
     const site = await WeddingSite.findOne({ slug, status: 'published' }).select(
-      'slug templateId templateVersion publishedContent publishedAt'
+      '+publishedHtml publicationVersion publishedAt'
     )
 
-    if (!site || !site.publishedContent) {
-      return res.status(404).json({ success: false, message: 'No wedding site at that link' })
+    if (!site?.publishedHtml) {
+      return res.status(404).type('text/plain').send('No wedding site at that link')
     }
 
-    res.status(200).json({
-      success: true,
-      site: {
-        id: site.id,
-        slug: site.slug,
-        templateId: site.templateId,
-        templateVersion: site.templateVersion,
-        content: site.publishedContent,
-        publishedAt: site.publishedAt,
-      },
-    })
+    // Weak tag: the bytes only change when the couple publishes again, so the
+    // publication number is the whole identity of this rendering.
+    const etag = `W/"${site.publicationVersion}"`
+    if (req.headers['if-none-match'] === etag) return res.status(304).end()
+
+    res.setHeader('ETag', etag)
+    res.setHeader('Content-Type', 'text/html; charset=utf-8')
+    // Deliberately modest. Once publishing purges the edge cache these can go
+    // up by orders of magnitude; until then a republish has to become visible
+    // on its own, and a stale invitation is worse than a warm origin.
+    res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=600')
+    if (site.publishedAt) res.setHeader('Last-Modified', site.publishedAt.toUTCString())
+
+    // helmet's default policy allows scripts only from 'self', which would
+    // kill every inline script in the invitation — the countdown, the reveal,
+    // the copy buttons, the RSVP form and the wishes wall. This page is
+    // entirely our own output with every value escaped on the way in, so
+    // inline is allowed here and everything else is shut off.
+    res.setHeader(
+      'Content-Security-Policy',
+      [
+        "default-src 'none'",
+        "img-src 'self' https: data:",
+        "style-src 'unsafe-inline' https://fonts.googleapis.com",
+        'font-src https://fonts.gstatic.com',
+        "script-src 'unsafe-inline'",
+        `connect-src ${new URL(env.weddingApiBase).origin}`,
+        "form-action 'none'",
+        "base-uri 'none'",
+        "frame-ancestors 'self'",
+      ].join('; ')
+    )
+
+    res.status(200).send(site.publishedHtml)
   } catch (error) {
     next(error)
   }

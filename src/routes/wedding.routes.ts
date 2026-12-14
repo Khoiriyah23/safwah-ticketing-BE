@@ -14,7 +14,7 @@ import {
 } from '../controllers/wedding.controller'
 import {
   deleteWish,
-  getPublishedSite,
+  getPublishedPage,
   getUploadSignature,
   listAllWishes,
   listRsvps,
@@ -44,7 +44,7 @@ const wishLimiter = ipLimiter({
 })
 
 // Public — no auth. Must come before the protected :siteId routes below.
-router.get('/public/:slug', getPublishedSite)
+router.get('/page/:slug', getPublishedPage)
 router.post('/sites/:siteId/rsvp', rsvpLimiter, submitRsvp)
 router.post('/sites/:siteId/wishes', wishLimiter, submitWish)
 router.get('/sites/:siteId/wishes', listWishes)
