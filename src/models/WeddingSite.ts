@@ -23,6 +23,14 @@ export interface IWeddingSite {
   // as-is and validated against that schema on write, not here.
   draftContent: Record<string, unknown>
   publishedContent: Record<string, unknown> | null
+  // The rendered page, produced once at publish. Serving bytes rather than
+  // re-rendering is what fixes an invitation at the moment it went out: a
+  // later template change cannot alter a page already sitting in someone's
+  // WhatsApp.
+  publishedHtml: string | null
+  // Increments on every publish. Says which rendering is live, and gives the
+  // edge cache something to key on.
+  publicationVersion: number
   publishedAt: Date | null
   // Not used yet. Present so the renderer can add a custom-domain lookup
   // later without a migration.
@@ -79,6 +87,21 @@ const weddingSiteSchema = new Schema<IWeddingSite, WeddingSiteModel>(
     publishedContent: {
       type: Schema.Types.Mixed,
       default: null,
+    },
+
+    publishedHtml: {
+      type: String,
+      default: null,
+      // Excluded from every query that does not ask for it. A whole HTML page
+      // per site would make listMySites enormous for no reason — only the
+      // public page route needs it, and it asks with +publishedHtml.
+      select: false,
+    },
+
+    publicationVersion: {
+      type: Number,
+      default: 0,
+      min: 0,
     },
 
     publishedAt: {

@@ -5,7 +5,8 @@ import type { UserDocument } from '../models/User'
 import WeddingRsvp from '../models/WeddingRsvp'
 import WeddingWish from '../models/WeddingWish'
 import { env } from '../config/env'
-import { getTemplate, listTemplates, listVerses, resolveVerse } from '../templates/registry'
+import type { WeddingContent } from '../templates/content'
+import { getRenderer, getTemplate, listTemplates, listVerses, resolveVerse } from '../templates/registry'
 import { missingRequired, schemaToZod } from '../templates/schemaToZod'
 import { defaultContent } from '../templates/types'
 import { checkSlug, normalizeSlug } from '../utils/weddingSlug'
@@ -355,7 +356,29 @@ export const publishSite: RequestHandler<{ siteId: string }> = async (req, res, 
       })
     }
 
-    site.publishedContent = withResolvedVerses(parsed.data as Record<string, unknown>)
+    const content = withResolvedVerses(parsed.data as Record<string, unknown>)
+
+    const render = getRenderer(site.templateId)
+    if (!render) {
+      return res
+        .status(409)
+        .json({ success: false, message: 'This design can no longer be published' })
+    }
+
+    // Rendered before a single field is assigned, so a template that throws
+    // leaves the site exactly as it was and the outer catch turns it into an
+    // error response. A half-published invitation never exists.
+    const html = render({
+      content: content as WeddingContent,
+      siteId: site.id,
+      slug: site.slug,
+      mode: 'live',
+      apiBase: env.weddingApiBase,
+    })
+
+    site.publishedContent = content
+    site.publishedHtml = html
+    site.publicationVersion += 1
     site.status = 'published'
     site.publishedAt = new Date()
     site.templateVersion = template.version

@@ -29,6 +29,12 @@ export const env = {
   // missing value would only break wedding links, and should not stop the
   // API booting for ticketing.
   weddingRootDomain: process.env.WEDDING_ROOT_DOMAIN ?? 'safwahtickets.com',
+  // Where a published invitation's RSVP form posts. The page is served from
+  // {slug}.{weddingRootDomain}, so the form inside it needs an absolute URL
+  // back to this API. Same reasoning as weddingRootDomain for not being
+  // required(): a missing value breaks wedding RSVPs, not ticket sales.
+  weddingApiBase:
+    process.env.WEDDING_API_BASE ?? 'https://api.safwahtickets.com/api/weddings',
   cloudinaryUrl: required('CLOUDINARY_URL'),
 
   // Deliberately NOT required() — the API reference is a peripheral feature,
