@@ -10,8 +10,10 @@ import {
   mapsUrl,
   rsvpOpen,
   safeColor,
-  scheduleItems,
+   scheduleItems,
   startIso,
+  SUBMISSION_ID_FIELD,
+  SUBMISSION_ID_INIT,
 } from './shared'
 
 /**
@@ -242,6 +244,7 @@ export const renderClassicGold: TemplateRenderer = ({ content, siteId, mode, api
           </label>
           <div class="hp" aria-hidden="true">
             <label>Website<input name="website" type="text" tabindex="-1" autocomplete="off"></label>
+            ${SUBMISSION_ID_FIELD}
           </div>
           <button type="submit">Send my response</button>
         </fieldset>
@@ -277,6 +280,7 @@ export const renderClassicGold: TemplateRenderer = ({ content, siteId, mode, api
   <script>
   (function(){
     var form=document.getElementById('rsvpForm'); if(!form) return;
+    ${SUBMISSION_ID_INIT}
     var out=document.getElementById('rsvpMsg');
     var endpoint=form.getAttribute('data-endpoint'); if(!endpoint) return;
     form.addEventListener('submit',function(event){

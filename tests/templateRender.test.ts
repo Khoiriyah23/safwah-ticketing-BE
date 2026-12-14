@@ -89,6 +89,12 @@ describe.each(listTemplates().map((t) => t.id))('%s', (templateId) => {
     expect(html).not.toContain('" onload="alert(2)')
   })
 
+  it('carries a submission key so a double tap is not a second guest', () => {
+    const html = render({ content: complete, ...options })
+    expect(html).toContain('name="submissionId"')
+    expect(html).toContain('crypto.randomUUID')
+  })
+
   it('disables the form in preview so a draft cannot collect replies', () => {
     const html = render({ content: complete, ...options, mode: 'preview', apiBase: undefined })
     expect(html).toContain('<fieldset disabled>')

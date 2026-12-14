@@ -95,3 +95,21 @@ export const galleryImages = (content: WeddingContent): string[] =>
 
 export const coupleNames = (content: WeddingContent): string =>
   [content.partner1, content.partner2].filter(Boolean).join(' & ')
+
+/**
+ * Makes a double-tapped RSVP harmless. The page mints one key per form load
+ * and sends it with the response; the server recognises a repeat as the
+ * submission it already holds rather than a second guest.
+ *
+ * Both halves live here so a template cannot carry the field and forget the
+ * initialiser, or the reverse. The initialiser is self-contained and can be
+ * dropped anywhere in a template's script block.
+ */
+export const SUBMISSION_ID_FIELD = '<input type="hidden" name="submissionId">'
+
+export const SUBMISSION_ID_INIT = `(function(){
+    var f=document.getElementById('rsvpForm'); if(!f) return;
+    var sid=f.querySelector('input[name=submissionId]'); if(!sid||sid.value) return;
+    sid.value=(window.crypto&&crypto.randomUUID)?crypto.randomUUID()
+      :Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
+  })();`

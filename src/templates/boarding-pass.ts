@@ -12,6 +12,8 @@ import {
   safeColor,
   scheduleItems,
   startIso,
+  SUBMISSION_ID_FIELD,
+  SUBMISSION_ID_INIT,
 } from './shared'
 
 /**
@@ -381,6 +383,7 @@ export const renderBoardingPass: TemplateRenderer = ({ content, siteId, mode, ap
         <label>A note for the couple
           <textarea name="message" rows="3" maxlength="600"></textarea>
         </label>
+                  ${SUBMISSION_ID_FIELD}
         <div class="hp" aria-hidden="true">
           <label>Website<input name="website" type="text" tabindex="-1" autocomplete="off"></label>
         </div>
@@ -771,6 +774,7 @@ ${showRsvp ? '<a class="sticky" href="#rsvp">RSVP</a>' : ''}
 
   var form=document.getElementById('rsvpForm');
   var endpoint=form?form.getAttribute('data-endpoint'):'';
+  ${SUBMISSION_ID_INIT}
   if(form&&endpoint){
     var out=document.getElementById('rsvpMsg');
     form.addEventListener('submit',function(event){
