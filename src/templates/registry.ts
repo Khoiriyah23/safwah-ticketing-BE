@@ -36,7 +36,7 @@ const TEMPLATES: (TemplateDef & { id: TemplateId })[] = [
     name: 'Classic Gold',
     description: 'Formal and editorial. Ivory, deep ink and antique gold, with an arch motif.',
     version: 1,
-    thumbnail: '/templates/classic-gold.jpg',
+    thumbnail: '/templates/classic-gold.png',
     groups: GROUPS,
     fields: withColours('#9A7634', '#F7F2E8'),
   },
@@ -46,7 +46,7 @@ const TEMPLATES: (TemplateDef & { id: TemplateId })[] = [
     description:
       'A journey to forever. Lavender and deep purple, with a tear-off pass, drifting clouds and a countdown to departure.',
     version: 1,
-    thumbnail: '/templates/boarding-pass.jpg',
+    thumbnail: '/templates/boarding-pass.png',
     groups: [...GROUPS, JOURNEY_GROUP],
     fields: [
       ...withColours('#6B4E9B', '#EFE9F7'),
