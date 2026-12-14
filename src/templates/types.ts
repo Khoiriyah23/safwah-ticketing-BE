@@ -50,6 +50,12 @@ export interface ListItemField {
   maxLength?: number
   /** Enforced per row at publish, and only on rows the couple actually filled. */
   required?: boolean
+  /**
+   * Required only when another item in the SAME row holds one of these
+   * values. A verse taken from the reviewed library needs no words typed —
+   * publishSite resolves them — but a custom one does.
+   */
+  requiredWhen?: { key: string; equals: string[] }
   /** Required when type is 'select'; ignored otherwise. */
   options?: SelectOption[]
   /** Starting value for a 'color' or 'select' item in a newly added row. */

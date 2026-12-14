@@ -134,7 +134,13 @@ export const COMMON_FIELDS: FieldDef[] = [  { key: 'rsvpEnabled', label: 'Collec
           { value: 'custom', label: 'Enter my own' },
         ],
       },
-      { key: 'text', label: 'The words', type: 'textarea', maxLength: 900, required: true },
+      {
+        key: 'text',
+        label: 'The words',
+        type: 'textarea',
+        maxLength: 900,
+        requiredWhen: { key: 'pick', equals: ['custom'] },
+      },
       {
         key: 'translation',
         label: 'Translation',
@@ -147,7 +153,7 @@ export const COMMON_FIELDS: FieldDef[] = [  { key: 'rsvpEnabled', label: 'Collec
         label: 'Chapter and verse',
         type: 'text',
         maxLength: 120,
-        required: true,
+        requiredWhen: { key: 'pick', equals: ['custom'] },
         placeholder: 'Surah Ar-Rum 30:21',
       },
     ],

@@ -123,7 +123,12 @@ export const schemaToZod = (def: TemplateDef, mode: ValidationMode) => {
         rows.forEach((row, index) => {
           if (!row || Object.values(row).every(isEmpty)) return
           for (const item of field.itemFields) {
-            if (!item.required || !isEmpty(row[item.key])) continue
+            // requiredWhen reads a sibling in this same row, so one row can
+            // demand a field while the row beneath it does not.
+            const demanded = item.requiredWhen
+              ? item.requiredWhen.equals.includes(String(row[item.requiredWhen.key] ?? ''))
+              : Boolean(item.required)
+            if (!demanded || !isEmpty(row[item.key])) continue
             ctx.addIssue({
               code: z.ZodIssueCode.custom,
               path: [field.key, index, item.key],
