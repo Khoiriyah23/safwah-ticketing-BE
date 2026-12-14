@@ -9,6 +9,7 @@ import {
   previewSite,
   publishSite,
   setSlug,
+  suggestSiteSlugs,
   switchTemplate,
   unpublishSite,
   updateDraft,
@@ -62,6 +63,7 @@ router.patch('/sites/:siteId/template', protect, switchTemplate)
 
 // Specific path before the :siteId routes so it cannot be swallowed by one.
 router.get('/slugs/check', protect, checkSlugAvailability)
+router.get('/slugs/suggest', protect, suggestSiteSlugs)
 
 router.patch('/sites/:siteId/slug', protect, setSlug)
 router.post('/sites/:siteId/preview', protect, previewSite)

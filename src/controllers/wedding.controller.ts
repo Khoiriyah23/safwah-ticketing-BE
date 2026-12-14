@@ -9,7 +9,7 @@ import type { WeddingContent } from '../templates/content'
 import { getRenderer, getTemplate, listTemplates, listVerses, resolveVerse } from '../templates/registry'
 import { missingRequired, schemaToZod } from '../templates/schemaToZod'
 import { defaultContent } from '../templates/types'
-import { checkSlug, normalizeSlug } from '../utils/weddingSlug'
+import { checkSlug, normalizeSlug, suggestSlugs } from '../utils/weddingSlug'
 import { z } from 'zod'
 import { csvCell } from './application.controller'
 import { signUploadParams } from '../services/upload.service'
@@ -292,6 +292,48 @@ export const checkSlugAvailability: RequestHandler<
 
 interface SetSlugBody {
   slug?: string
+}
+
+// @route   GET /api/weddings/slugs/suggest?siteId=
+// @desc    Links built from the couple's own names, filtered to the ones
+//          actually free. suggestSlugs owns the naming rules so the builder
+//          never has to repeat them; the database decides what survives.
+export const suggestSiteSlugs: RequestHandler<
+  unknown,
+  unknown,
+  unknown,
+  { siteId?: string }
+> = async (req, res, next) => {
+  try {
+    const site = await findOwned(String(req.query.siteId ?? ''), req.user!)
+    if (!site) return res.status(404).json(notFound)
+
+    const content = site.draftContent as Record<string, unknown>
+    const parsedYear =
+      typeof content.date === 'string' ? new Date(content.date).getFullYear() : NaN
+
+    const candidates = suggestSlugs(
+      String(content.partner1 ?? ''),
+      String(content.partner2 ?? ''),
+      Number.isFinite(parsedYear) ? parsedYear : undefined
+    )
+
+    if (candidates.length === 0) {
+      return res.status(200).json({ success: true, suggestions: [] })
+    }
+
+    const taken = await WeddingSite.find({
+      $or: [{ slug: { $in: candidates } }, { pastSlugs: { $in: candidates } }],
+    }).select('slug pastSlugs')
+    const takenSet = new Set(taken.flatMap((t) => [t.slug, ...t.pastSlugs]))
+
+    res.status(200).json({
+      success: true,
+      suggestions: candidates.filter((s) => !takenSet.has(s)),
+    })
+  } catch (error) {
+    next(error)
+  }
 }
 
 // @route   PATCH /api/weddings/sites/:siteId/slug
