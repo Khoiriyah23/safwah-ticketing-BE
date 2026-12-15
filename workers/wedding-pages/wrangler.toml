@@ -1,0 +1,18 @@
+name = "safwah-wedding-pages"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+ROOT_DOMAIN = "safwahtickets.com"
+API_BASE = "https://api.safwahtickets.com"
+
+# Routes are added in the dashboard, not here, because the ones that matter
+# are the exclusions — and they must exist BEFORE the wildcard:
+#
+#   www.safwahtickets.com/*   -> None
+#   api.safwahtickets.com/*   -> None
+#   safwahtickets.com/*       -> None
+#   *.safwahtickets.com/*     -> safwah-wedding-pages   (add last)
+#
+# www is a Pages custom domain. A Workers route overrides Pages, so adding
+# the wildcard first serves wedding 404s on the main site.
