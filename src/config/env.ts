@@ -35,6 +35,11 @@ export const env = {
   // required(): a missing value breaks wedding RSVPs, not ticket sales.
   weddingApiBase:
     process.env.WEDDING_API_BASE ?? 'https://api.safwahtickets.com/api/weddings',
+  // Optional, both of them. Without these a republish becomes visible when
+  // the edge cache expires instead of at once — slower, never broken — so a
+  // missing token must not stop the API booting.
+  cloudflareZoneId: process.env.CLOUDFLARE_ZONE_ID,
+  cloudflareApiToken: process.env.CLOUDFLARE_API_TOKEN,
   cloudinaryUrl: required('CLOUDINARY_URL'),
 
   // Deliberately NOT required() — the API reference is a peripheral feature,

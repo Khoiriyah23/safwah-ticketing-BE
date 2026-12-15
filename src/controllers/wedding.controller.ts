@@ -13,6 +13,7 @@ import { checkSlug, normalizeSlug, suggestSlugs } from '../utils/weddingSlug'
 import { z } from 'zod'
 import { csvCell } from './application.controller'
 import { signUploadParams } from '../services/upload.service'
+import { purgeWeddingPage } from '../services/weddingCache.service'
 import { watDateString } from '../utils/date'
 
 const siteUrl = (slug: string): string => `https://${slug}.${env.weddingRootDomain}`
@@ -505,8 +506,9 @@ export const publishSite: RequestHandler<{ siteId: string }> = async (req, res, 
     site.templateVersion = template.version
     await site.save()
 
-    // TODO (Phase 4): purge the edge cache for this slug so the new version
-    // is live immediately rather than at the end of its TTL.
+    // Fire and forget. The couple has published; a slow or failing purge must
+    // not hold up their response or make a success look like a failure.
+    void purgeWeddingPage(site.slug)
 
     res.status(200).json({ success: true, site, url: siteUrl(site.slug) })
   } catch (error) {
@@ -522,9 +524,15 @@ export const unpublishSite: RequestHandler<{ siteId: string }> = async (req, res
     const site = await findOwned(req.params.siteId, req.user!)
     if (!site) return res.status(404).json(notFound)
 
+    const wasAt = site.slug
     site.status = 'draft'
     site.publishedAt = null
     await site.save()
+
+    // Taking a page offline should take effect now. A couple who does this
+    // usually has a reason, and ten minutes of it still being up is the
+    // opposite of what they asked for.
+    void purgeWeddingPage(wasAt)
 
     res.status(200).json({ success: true, site })
   } catch (error) {
