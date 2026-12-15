@@ -25,16 +25,35 @@ app.set('trust proxy', 1)
 
 // ---------- Security & utility middleware ----------
 app.use(helmet())
+const STATIC_ORIGINS = [
+  'http://localhost:3000',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'https://id-preview--0a599a4b-224e-4166-9f14-a5eb7c4d9ffa.lovable.app',
+  'https://safwahtickets.com',
+  'https://www.safwahtickets.com',
+]
+
+// A published wedding invitation is served from {slug}.safwahtickets.com and
+// its RSVP form posts here, so the origin cannot be listed in advance — the
+// couple chooses the slug. Matched instead, and deliberately tightly:
+//   - anchored at both ends, so attacker.net/?x=.safwahtickets.com cannot pass
+//   - https only
+//   - one label, since '.' is outside the character class, so a nested
+//     subdomain on someone else's host cannot match
+const WEDDING_SUBDOMAIN =
+  /^https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.safwahtickets\.com$/
+
 app.use(
   cors({
-    origin: [
-      'http://localhost:3000',
-      'http://localhost:5173',
-      'http://127.0.0.1:5173',
-      'https://id-preview--0a599a4b-224e-4166-9f14-a5eb7c4d9ffa.lovable.app',
-      'https://safwahtickets.com',
-      'https://www.safwahtickets.com',
-    ],
+    origin(origin, callback) {
+      // No Origin header at all: same-origin, curl, or server-to-server.
+      if (!origin) return callback(null, true)
+      if (STATIC_ORIGINS.includes(origin) || WEDDING_SUBDOMAIN.test(origin)) {
+        return callback(null, true)
+      }
+      callback(new Error('Not allowed by CORS'))
+    },
     credentials: true,
   })
 )

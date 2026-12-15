@@ -25,6 +25,21 @@ export const env = {
   // quota exceeded).
   plunkApiKey: process.env.PLUNK_API_KEY,
   frontendUrl: required('FRONTEND_URL'),
+  // Wedding sites live at {slug}.{this}. Deliberately not required() — a
+  // missing value would only break wedding links, and should not stop the
+  // API booting for ticketing.
+  weddingRootDomain: process.env.WEDDING_ROOT_DOMAIN ?? 'safwahtickets.com',
+  // Where a published invitation's RSVP form posts. The page is served from
+  // {slug}.{weddingRootDomain}, so the form inside it needs an absolute URL
+  // back to this API. Same reasoning as weddingRootDomain for not being
+  // required(): a missing value breaks wedding RSVPs, not ticket sales.
+  weddingApiBase:
+    process.env.WEDDING_API_BASE ?? 'https://api.safwahtickets.com/api/weddings',
+  // Optional, both of them. Without these a republish becomes visible when
+  // the edge cache expires instead of at once — slower, never broken — so a
+  // missing token must not stop the API booting.
+  cloudflareZoneId: process.env.CLOUDFLARE_ZONE_ID,
+  cloudflareApiToken: process.env.CLOUDFLARE_API_TOKEN,
   cloudinaryUrl: required('CLOUDINARY_URL'),
 
   // Deliberately NOT required() — the API reference is a peripheral feature,
