@@ -66,6 +66,10 @@ export const renderClassicGold: TemplateRenderer = ({ content, siteId, mode, api
   const anyRtl = verses.some((v) => isRtl(v.text))
   const items = scheduleItems(c)
   const photos = galleryImages(c)
+  const contacts = (c.contacts ?? []).filter((x) => x && (x.name || x.phone))
+  const faq = (c.faq ?? []).filter((x) => x && x.question && x.answer)
+  const muslim = c.faith === 'muslim'
+  const showWishes = c.wishesEnabled !== false && (preview || Boolean(apiBase))
   const showCountdown = c.showCountdown !== false && Boolean(iso)
   const showRsvp = rsvpOpen(c) && (preview || Boolean(apiBase))
 
@@ -234,6 +238,75 @@ export const renderClassicGold: TemplateRenderer = ({ content, siteId, mode, api
       : ''
 
   // The centrepiece object. This is the part people screenshot and forward.
+  const wishesBlock = showWishes
+    ? `
+    <section class="wrap sec" id="wishes">
+      <p class="label center">${muslim ? 'Leave us a du\u2019a' : 'Leave us a prayer'}</p>
+      <p class="story center muted">Write a few words for the couple, and read what others have left.</p>
+      ${preview ? '<p class="note">This is a preview. The wall works once your site is published.</p>' : ''}
+      <form id="wishForm" data-endpoint="${esc(apiBase ? `${apiBase}/sites/${siteId}/wishes` : '')}" novalidate>
+        <fieldset ${preview ? 'disabled' : ''}>
+          <label>Your name
+            <input name="displayName" type="text" maxlength="60" required autocomplete="name">
+          </label>
+          <label>Your wish
+            <textarea name="message" rows="4" maxlength="600" required></textarea>
+          </label>
+          <div class="hp" aria-hidden="true">
+            <label>Website<input name="website" type="text" tabindex="-1" autocomplete="off"></label>
+          </div>
+          <button type="submit">Post wish</button>
+        </fieldset>
+      </form>
+      <p id="wishMsg" class="note" role="status" aria-live="polite"></p>
+      <div id="wishList" class="wishes" data-src="${esc(apiBase ? `${apiBase}/sites/${siteId}/wishes` : '')}"></div>
+    </section>`
+    : ''
+
+  const contactsBlock = contacts.length
+    ? `
+    <section class="wrap sec">
+      <p class="label center">Someone to ask</p>
+      <ul class="contacts">
+        ${contacts
+          .map(
+            (person) => `
+        <li>
+          <div>
+            <strong>${esc(person.name ?? '')}</strong>
+            ${person.role ? `<em>${esc(person.role)}</em>` : ''}
+            ${
+              person.phone
+                ? `<a href="tel:${esc(String(person.phone).replace(/[^+\d]/g, ''))}">${esc(person.phone)}</a>`
+                : ''
+            }
+          </div>
+          ${person.phone ? `<button type="button" class="copy" data-copy="${esc(person.phone)}">Copy</button>` : ''}
+        </li>`
+          )
+          .join('')}
+      </ul>
+    </section>`
+    : ''
+
+  const faqBlock = faq.length
+    ? `
+    <section class="wrap sec">
+      <p class="label center">Good to know</p>
+      <div class="faq">
+        ${faq
+          .map(
+            (q) => `
+        <details>
+          <summary>${esc(q.question ?? '')}</summary>
+          <p>${esc(q.answer ?? '').replace(/\n+/g, '</p><p>')}</p>
+        </details>`
+          )
+          .join('')}
+      </div>
+    </section>`
+    : ''
+
   const cardBlock =
     has(c.venueName) || dateShort
       ? `
@@ -297,6 +370,92 @@ export const renderClassicGold: TemplateRenderer = ({ content, siteId, mode, api
       </form>
       <p id="rsvpMsg" class="note" role="status" aria-live="polite"></p>
     </section>`
+    : ''
+
+  // The wall is the one place content reaches this page without passing
+  // through esc(), because it arrives as JSON after load. Every value is set
+  // with textContent, so a wish can never carry markup onto the page.
+  const wishScript =
+    showWishes && !preview
+      ? `
+  <script>
+  (function(){
+    var list=document.getElementById('wishList');
+    var src=list?list.getAttribute('data-src'):'';
+    if(list&&src){
+      fetch(src).then(function(r){ return r.json() }).then(function(data){
+        var rows=(data&&data.wishes)||[];
+        if(!rows.length){
+          var none=document.createElement('p');
+          none.className='note';
+          none.textContent='No wishes yet. Be the first.';
+          list.appendChild(none);
+          return;
+        }
+        rows.forEach(function(w){
+          var card=document.createElement('blockquote');
+          card.className='wish';
+          var body=document.createElement('p');
+          body.textContent=w.message||'';
+          var who=document.createElement('cite');
+          who.textContent='\\u2014 '+(w.displayName||'');
+          card.appendChild(body); card.appendChild(who);
+          list.appendChild(card);
+        });
+      }).catch(function(){});
+    }
+
+    var form=document.getElementById('wishForm');
+    var endpoint=form?form.getAttribute('data-endpoint'):'';
+    if(!form||!endpoint) return;
+    var out=document.getElementById('wishMsg');
+    form.addEventListener('submit',function(event){
+      event.preventDefault();
+      if(!form.reportValidity()) return;
+      var btn=form.querySelector('button[type=submit]');
+      btn.disabled=true; out.className='note'; out.textContent='Sending...';
+      var payload={}; new FormData(form).forEach(function(value,key){ payload[key]=value });
+      fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+        .then(function(r){ return r.json().then(function(j){ return {ok:r.ok,json:j} }) })
+        .then(function(result){
+          if(result.ok){
+            form.style.display='none';
+            out.className='note ok';
+            out.textContent=result.json.message||'Thank you';
+          } else {
+            out.className='note err';
+            out.textContent=result.json.message||'Please check your message and try again';
+            btn.disabled=false;
+          }
+        })
+        .catch(function(){
+          out.className='note err';
+          out.textContent='Network problem. Please try again.';
+          btn.disabled=false;
+        });
+    });
+  })();
+  </script>`
+      : ''
+
+  const copyScript = contacts.length
+    ? `
+  <script>
+  [].slice.call(document.querySelectorAll('.copy')).forEach(function(btn){
+    btn.addEventListener('click',function(){
+      var value=btn.getAttribute('data-copy')||'';
+      var done=function(){ var old=btn.textContent; btn.textContent='Copied'; setTimeout(function(){ btn.textContent=old },1600) };
+      if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(value).then(done,function(){}) }
+      else {
+        var ta=document.createElement('textarea');
+        ta.value=value; ta.setAttribute('readonly',''); ta.style.position='absolute'; ta.style.left='-9999px';
+        document.body.appendChild(ta); ta.select();
+        try{ document.execCommand('copy'); done() }catch(err){}
+        document.body.removeChild(ta);
+      }
+    });
+  });
+  </script>`
     : ''
 
   const countdownScript = showCountdown
@@ -465,6 +624,29 @@ header.hero .tagline{margin:14px 0 0;font-size:1.02rem;opacity:.72}
 .letter:first-of-type{border-top:0;padding-top:0;margin-top:14px}
 .letter p{margin:0 0 12px}
 .letter p:last-child{margin-bottom:0}
+.contacts{list-style:none;margin:14px 0 0;padding:0}
+.contacts li{display:flex;align-items:center;gap:14px;padding:16px 0;border-top:1px solid var(--line)}
+.contacts li:last-child{border-bottom:1px solid var(--line)}
+.contacts strong{display:block;font-weight:400;font-size:1.05rem}
+.contacts em{display:block;font-style:normal;font-size:.8rem;opacity:.55}
+.contacts a{display:block;margin-top:3px;color:var(--accent);text-decoration:none}
+.copy{margin-left:auto;flex:none;border:1px solid var(--line);background:transparent;border-radius:100px;
+  padding:8px 15px;font:inherit;font-size:.58rem;letter-spacing:.18em;text-transform:uppercase;
+  color:var(--ink);cursor:pointer}
+.copy:hover{background:var(--ink);color:var(--cream);border-color:var(--ink)}
+.faq{margin:14px 0 0}
+.faq details{border-top:1px solid var(--line);padding:16px 0}
+.faq details:last-child{border-bottom:1px solid var(--line)}
+.faq summary{cursor:pointer;font-size:1.02rem;list-style:none}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"+";float:right;color:var(--accent)}
+.faq details[open] summary::after{content:"\\2013"}
+.faq p{margin:10px 0 0;opacity:.8}
+.wishes{margin:26px 0 0}
+.wish{margin:0 0 18px;padding:18px 0 0;border-top:1px solid var(--line)}
+.wish:first-child{border-top:0;padding-top:0}
+.wish p{margin:0 0 8px}
+.wish cite{font-style:normal;font-size:.8rem;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
 
 .card{display:flex;border:1px solid var(--line);background:#fff;box-shadow:0 1px 0 var(--line)}
 .card-main{flex:1;padding:26px}
@@ -541,7 +723,10 @@ ${asoEbiBlock}
 ${storyBlock}
 ${lettersBlock}
 ${galleryBlock}
+${faqBlock}
+${contactsBlock}
 ${rsvpBlock}
+${wishesBlock}
 
 <footer>
   ${c.hashtag ? `<p class="hash">${esc(c.hashtag)}</p>` : ''}
@@ -549,6 +734,8 @@ ${rsvpBlock}
 </footer>
 ${countdownScript}
 ${rsvpScript}
+${copyScript}
+${wishScript}
 </body>
 </html>`
 }
