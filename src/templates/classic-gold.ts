@@ -11,6 +11,7 @@ import {
   mapsUrl,
   palette,
   rsvpOpen,
+  safeColor,
    scheduleItems,
   startIso,
   SUBMISSION_ID_FIELD,
@@ -179,13 +180,58 @@ export const renderClassicGold: TemplateRenderer = ({ content, siteId, mode, api
     </section>`
     : ''
 
-  const dressBlock = has(c.dressCode)
-    ? `
+  const colours = (c.colours ?? []).filter((x) => x && (x.label || x.hex))
+
+  const dressBlock =
+    colours.length || has(c.dressCode)
+      ? `
     <section class="wrap sec center">
       <p class="label">Dress code</p>
-      <p class="dress">${esc(c.dressCode)}</p>
+      ${
+        colours.length
+          ? `<div class="swatches">
+        ${colours
+          .map(
+            (s) => `
+        <div class="swatch">
+          <span style="background:${safeColor(s.hex, '#D9CBB2')}"></span>
+          <em>${esc(s.label ?? '')}</em>
+        </div>`
+          )
+          .join('')}
+      </div>`
+          : ''
+      }
+      ${has(c.dressCode) ? `<p class="dress">${esc(c.dressCode)}</p>` : ''}
+    </section>`
+      : ''
+
+  const asoEbiBlock = has(c.asoEbi)
+    ? `
+    <section class="wrap sec center">
+      <p class="label">Wear the family colours</p>
+      <p class="story">${esc(c.asoEbi).replace(/\n+/g, '</p><p class="story">')}</p>
     </section>`
     : ''
+
+  const letterCard = (name: string | undefined, text: string | undefined): string =>
+    text
+      ? `
+      <article class="letter">
+        ${name ? `<p class="label">${esc(name)}</p>` : ''}
+        <p>${esc(text).replace(/\n+/g, '</p><p>')}</p>
+      </article>`
+      : ''
+
+  const lettersBlock =
+    has(c.letter1) || has(c.letter2)
+      ? `
+    <section class="wrap sec">
+      <p class="label center">In their own words</p>
+      ${letterCard(c.partner1, c.letter1)}
+      ${letterCard(c.partner2, c.letter2)}
+    </section>`
+      : ''
 
   // The centrepiece object. This is the part people screenshot and forward.
   const cardBlock =
@@ -411,6 +457,14 @@ header.hero .tagline{margin:14px 0 0;font-size:1.02rem;opacity:.72}
 .gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .gallery img{aspect-ratio:3/4;object-fit:cover;width:100%}
 .dress{font-size:1.3rem;margin:0}
+.swatches{display:flex;justify-content:center;gap:18px;flex-wrap:wrap;margin:0 0 18px}
+.swatch span{display:block;width:54px;height:54px;border-radius:50%;box-shadow:0 0 0 1px var(--line)}
+.swatch em{display:block;margin-top:9px;font-style:normal;font-size:.58rem;letter-spacing:.2em;
+  text-transform:uppercase;opacity:.6}
+.letter{border-top:1px solid var(--line);padding:22px 0 0;margin:22px 0 0}
+.letter:first-of-type{border-top:0;padding-top:0;margin-top:14px}
+.letter p{margin:0 0 12px}
+.letter p:last-child{margin-bottom:0}
 
 .card{display:flex;border:1px solid var(--line);background:#fff;box-shadow:0 1px 0 var(--line)}
 .card-main{flex:1;padding:26px}
@@ -483,7 +537,9 @@ ${venueBlock}
 ${cardBlock}
 ${scheduleBlock}
 ${dressBlock}
+${asoEbiBlock}
 ${storyBlock}
+${lettersBlock}
 ${galleryBlock}
 ${rsvpBlock}
 
