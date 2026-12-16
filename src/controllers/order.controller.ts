@@ -130,6 +130,21 @@ export const checkout: RequestHandler<unknown, unknown, CheckoutBody> = async (r
         quantity: number
         groupSize?: number
       }>) {
+        // Both of these come from the client. Without an integer check,
+        // quantity 1.5 passes the min/max comparisons, holds 1.5 seats, and
+        // then `for (let i = 0; i < 1.5; i++)` creates two tickets for one.
+        // NaN is worse: every comparison against it is false, so it passes
+        // both bounds untouched and poisons the seat counters.
+        if (!Number.isInteger(quantity) || quantity < 1) {
+          throw new HoldFailure(400, 'Ticket quantity must be a whole number')
+        }
+        if (
+          requestedGroupSize !== undefined &&
+          (!Number.isInteger(requestedGroupSize) || requestedGroupSize < 1)
+        ) {
+          throw new HoldFailure(400, 'Group size must be a whole number')
+        }
+
         const tier = await TicketTier.findOne({ _id: tierId, event: eventId })
 
         if (!tier) {
@@ -414,19 +429,83 @@ interface PaystackWebhookEvent {
 // emails them. Used by both the Paystack webhook and the expire-orders job's
 // rescue path (when a payment succeeded but the webhook never processed it
 // before the order's hold expired).
+/**
+ * Marks a pending order failed and returns its seats to the pool.
+ *
+ * Claimed atomically for the same reason fulfilment is: the webhook and the
+ * verify endpoint can both conclude an order failed, and releasing twice
+ * would drive heldCount negative — handing the organizer inventory that
+ * does not exist.
+ *
+ * A failed order is terminal. Paystack issues a new reference for a retry,
+ * so the buyer starts a fresh checkout and takes a fresh hold; keeping these
+ * seats would shrink the tier permanently, which is what used to happen.
+ */
+const failOrderAndRelease = async (order: OrderDocument): Promise<void> => {
+  const claimed = await Order.findOneAndUpdate(
+    { _id: order._id, status: 'pending' },
+    { $set: { status: 'failed' } },
+    { new: true }
+  )
+  if (!claimed) return
+
+  for (const item of claimed.items) {
+    await TicketTier.findByIdAndUpdate(item.tier, {
+      $inc: { heldCount: -(item.quantity * (item.groupSize || 1)) },
+    })
+  }
+}
+
 export const fulfillPaidOrder = async (
   order: OrderDocument,
   paystackData: { paidAt: string; transactionId: string }
 ): Promise<{ success: boolean; message: string }> => {
-  order.status = 'paid'
-  order.paidAt = new Date(paystackData.paidAt)
-  order.paystackTransactionId = paystackData.transactionId
-  await order.save()
-
+  // Anything that can refuse this order is checked BEFORE anything is
+  // written. Marking an order paid and then finding we cannot fulfil it
+  // leaves a buyer charged with nothing to show for it — which is precisely
+  // what happened to every paid order whose event was later deleted.
   const eventDoc = await Event.findById(order.event)
   if (!eventDoc) {
     console.error(`Paid order ${order._id} references missing event ${order.event}`)
     return { success: false, message: 'Event missing, logged for review' }
+  }
+
+  // Atomic claim. The webhook, the verify endpoint and the expiry job's
+  // rescue path can all arrive within milliseconds of each other; each would
+  // otherwise read 'pending', pass its own guard, and fulfil the same order
+  // again. Only the caller whose write flips pending -> paid carries on.
+  // fulfillPaidMerchOrder has done this for a while; the ticket path, which
+  // handles more money, never got it.
+  const claimed = await Order.findOneAndUpdate(
+    { _id: order._id, status: 'pending' },
+    {
+      $set: {
+        status: 'paid',
+        paidAt: new Date(paystackData.paidAt),
+        paystackTransactionId: paystackData.transactionId,
+      },
+    },
+    { new: true }
+  )
+
+  if (!claimed) {
+    const current = await Order.findById(order._id).select('status')
+
+    if (current?.status === 'paid') {
+      return { success: true, message: 'Order already processed' }
+    }
+
+    // Cancelled or failed: the hold has gone and those seats may already
+    // belong to someone else. Fulfilling anyway is how an event oversells,
+    // so this stops and is picked up by hand. Re-taking seats safely is its
+    // own change.
+    console.error(
+      `Late payment on order ${order._id} (status ${current?.status}) — needs manual review`
+    )
+    return {
+      success: false,
+      message: 'Payment arrived after the order closed, flagged for review',
+    }
   }
 
   const createdTickets: TicketDocument[] = []
@@ -483,10 +562,20 @@ export const fulfillPaidOrder = async (
     }
   }
 
-  eventDoc.stats.totalTicketsSold += order.items.reduce((sum, i) => sum + i.quantity, 0)
-  eventDoc.stats.totalRevenue += order.subtotal
-  eventDoc.stats.totalPlatformFees += order.platformFee
-  await eventDoc.save()
+  // $inc rather than read-modify-save. The atomic claim stops the same order
+  // being fulfilled twice, but two different orders for the same event still
+  // land here concurrently — and two read-then-save calls lose one of the
+  // increments every time they overlap.
+  await Event.updateOne(
+    { _id: eventDoc._id },
+    {
+      $inc: {
+        'stats.totalTicketsSold': order.items.reduce((sum, i) => sum + i.quantity, 0),
+        'stats.totalRevenue': order.subtotal,
+        'stats.totalPlatformFees': order.platformFee,
+      },
+    }
+  )
 
   try {
     await emailService.sendTicketEmail({ order, tickets: createdTickets, postPurchaseUrl: eventDoc.postPurchaseUrl })
@@ -548,8 +637,7 @@ export const verifyOrderPayment: RequestHandler<{ reference: string }> = async (
       console.error(
         `Amount mismatch for order ${order._id} on direct verify: expected ${order.totalAmount}, got ${verification.amount}`
       )
-      order.status = 'failed'
-      await order.save()
+      await failOrderAndRelease(order)
       return res.status(400).json({ success: false, message: 'Amount mismatch, order flagged as failed' })
     }
 
@@ -619,8 +707,7 @@ export const handleWebhook: RequestHandler = async (req, res) => {
     }
 
     if (status !== 'success') {
-      order.status = 'failed'
-      await order.save()
+      await failOrderAndRelease(order)
       return res.status(200).json({ success: true, message: 'Payment was not successful' })
     }
 
@@ -629,8 +716,7 @@ export const handleWebhook: RequestHandler = async (req, res) => {
       console.error(
         `Amount mismatch for order ${order._id}: expected ${order.totalAmount}, got ${amount}`
       )
-      order.status = 'failed'
-      await order.save()
+      await failOrderAndRelease(order)
       return res.status(200).json({ success: true, message: 'Amount mismatch, order flagged as failed' })
     }
 
