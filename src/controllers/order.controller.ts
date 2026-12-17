@@ -464,7 +464,7 @@ const failOrderAndRelease = async (order: OrderDocument): Promise<void> => {
  * means another caller got here first — which is what keeps the alert to
  * one per order rather than one per webhook retry.
  */
-const markRefundDue = async (
+export const markRefundDue = async (
   order: OrderDocument,
   paystackData: { paidAt: string; transactionId: string },
   reason: string
