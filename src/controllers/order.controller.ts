@@ -456,6 +456,61 @@ const failOrderAndRelease = async (order: OrderDocument): Promise<void> => {
   }
 }
 
+/**
+ * Records that money was taken which could not become a ticket.
+ *
+ * Claimed with { new: false } so the pre-update document comes back: that
+ * tells us whether the order was still holding seats, and a null result
+ * means another caller got here first — which is what keeps the alert to
+ * one per order rather than one per webhook retry.
+ */
+const markRefundDue = async (
+  order: OrderDocument,
+  paystackData: { paidAt: string; transactionId: string },
+  reason: string
+): Promise<void> => {
+  const previous = await Order.findOneAndUpdate(
+    { _id: order._id, status: { $ne: 'refund_due' } },
+    {
+      $set: {
+        status: 'refund_due',
+        refundDueReason: reason,
+        paidAt: new Date(paystackData.paidAt),
+        paystackTransactionId: paystackData.transactionId,
+      },
+    },
+    { new: false }
+  )
+  if (!previous) return
+
+  // Only a pending order is still holding seats; cancelled and failed
+  // orders released theirs on the way out, and releasing again would drive
+  // heldCount negative.
+  if (previous.status === 'pending') {
+    for (const item of previous.items) {
+      await TicketTier.findByIdAndUpdate(item.tier, {
+        $inc: { heldCount: -(item.quantity * (item.groupSize || 1)) },
+      })
+    }
+  }
+
+  console.error(`Refund due on order ${order._id}: ${reason}`)
+
+  try {
+    await emailService.sendRefundDueAlert({
+      orderId: String(order._id),
+      amount: previous.totalAmount,
+      reference: previous.paystackReference,
+      buyerEmail: previous.buyerSnapshot?.email,
+      reason,
+    })
+  } catch (err) {
+    // A failed alert must not swallow the status change — the order is
+    // already marked, and that is the part that must not be lost.
+    console.error(`Could not send refund-due alert for order ${order._id}`, err)
+  }
+}
+
 export const fulfillPaidOrder = async (
   order: OrderDocument,
   paystackData: { paidAt: string; transactionId: string }
@@ -466,8 +521,11 @@ export const fulfillPaidOrder = async (
   // what happened to every paid order whose event was later deleted.
   const eventDoc = await Event.findById(order.event)
   if (!eventDoc) {
-    console.error(`Paid order ${order._id} references missing event ${order.event}`)
-    return { success: false, message: 'Event missing, logged for review' }
+    // The buyer's money is real even though the event is gone. Recording it
+    // as refund_due stops every later retry from reopening this and gives
+    // whoever processes the refund something to act on.
+    await markRefundDue(order, paystackData, 'Event no longer exists')
+    return { success: false, message: 'Event missing, refund due' }
   }
 
   // Atomic claim. The webhook, the verify endpoint and the expiry job's
@@ -499,12 +557,14 @@ export const fulfillPaidOrder = async (
     // belong to someone else. Fulfilling anyway is how an event oversells,
     // so this stops and is picked up by hand. Re-taking seats safely is its
     // own change.
-    console.error(
-      `Late payment on order ${order._id} (status ${current?.status}) — needs manual review`
+    await markRefundDue(
+      order,
+      paystackData,
+      `Payment arrived after the order was ${current?.status ?? 'closed'}`
     )
     return {
       success: false,
-      message: 'Payment arrived after the order closed, flagged for review',
+      message: 'Payment arrived after the order closed, refund due',
     }
   }
 
