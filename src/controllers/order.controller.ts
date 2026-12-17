@@ -456,6 +456,65 @@ const failOrderAndRelease = async (order: OrderDocument): Promise<void> => {
   }
 }
 
+/**
+ * Records that money was taken which could not become a ticket.
+ *
+ * Claimed with { new: false } so the pre-update document comes back: that
+ * tells us whether the order was still holding seats, and a null result
+ * means another caller got here first — which is what keeps the alert to
+ * one per order rather than one per webhook retry.
+ */
+/** Shown to a buyer whose money we took but whose ticket we could not issue. */
+const REFUND_DUE_MESSAGE =
+  'Your payment was received, but the ticket could not be issued. A refund is being arranged — our team has been notified.'
+
+export const markRefundDue = async (
+    order: OrderDocument,
+  paystackData: { paidAt: string; transactionId: string },
+  reason: string
+): Promise<void> => {
+  const previous = await Order.findOneAndUpdate(
+    { _id: order._id, status: { $ne: 'refund_due' } },
+    {
+      $set: {
+        status: 'refund_due',
+        refundDueReason: reason,
+        paidAt: new Date(paystackData.paidAt),
+        paystackTransactionId: paystackData.transactionId,
+      },
+    },
+    { new: false }
+  )
+  if (!previous) return
+
+  // Only a pending order is still holding seats; cancelled and failed
+  // orders released theirs on the way out, and releasing again would drive
+  // heldCount negative.
+  if (previous.status === 'pending') {
+    for (const item of previous.items) {
+      await TicketTier.findByIdAndUpdate(item.tier, {
+        $inc: { heldCount: -(item.quantity * (item.groupSize || 1)) },
+      })
+    }
+  }
+
+  console.error(`Refund due on order ${order._id}: ${reason}`)
+
+  try {
+    await emailService.sendRefundDueAlert({
+      orderId: String(order._id),
+      amount: previous.totalAmount,
+      reference: previous.paystackReference,
+      buyerEmail: previous.buyerSnapshot?.email,
+      reason,
+    })
+  } catch (err) {
+    // A failed alert must not swallow the status change — the order is
+    // already marked, and that is the part that must not be lost.
+    console.error(`Could not send refund-due alert for order ${order._id}`, err)
+  }
+}
+
 export const fulfillPaidOrder = async (
   order: OrderDocument,
   paystackData: { paidAt: string; transactionId: string }
@@ -466,8 +525,11 @@ export const fulfillPaidOrder = async (
   // what happened to every paid order whose event was later deleted.
   const eventDoc = await Event.findById(order.event)
   if (!eventDoc) {
-    console.error(`Paid order ${order._id} references missing event ${order.event}`)
-    return { success: false, message: 'Event missing, logged for review' }
+    // The buyer's money is real even though the event is gone. Recording it
+    // as refund_due stops every later retry from reopening this and gives
+    // whoever processes the refund something to act on.
+    await markRefundDue(order, paystackData, 'Event no longer exists')
+    return { success: false, message: 'Event missing, refund due' }
   }
 
   // Atomic claim. The webhook, the verify endpoint and the expiry job's
@@ -499,12 +561,14 @@ export const fulfillPaidOrder = async (
     // belong to someone else. Fulfilling anyway is how an event oversells,
     // so this stops and is picked up by hand. Re-taking seats safely is its
     // own change.
-    console.error(
-      `Late payment on order ${order._id} (status ${current?.status}) — needs manual review`
+    await markRefundDue(
+      order,
+      paystackData,
+      `Payment arrived after the order was ${current?.status ?? 'closed'}`
     )
     return {
       success: false,
-      message: 'Payment arrived after the order closed, flagged for review',
+      message: 'Payment arrived after the order closed, refund due',
     }
   }
 
@@ -619,32 +683,70 @@ export const verifyOrderPayment: RequestHandler<{ reference: string }> = async (
       return res.status(200).json({ success: true, status: 'paid', tickets })
     }
 
-    if (order.status === 'failed' || order.status === 'cancelled' || order.status === 'refunded') {
+    if (order.status === 'refund_due') {
+      return res.status(200).json({
+        success: true,
+        status: 'refund_due',
+        tickets: [],
+        message: REFUND_DUE_MESSAGE,
+      })
+    }
+
+    if (order.status === 'failed' || order.status === 'refunded') {
       return res.status(200).json({ success: true, status: order.status, tickets: [] })
     }
 
-    // Order is still "pending" from our side — ask Paystack directly rather
-    // than waiting for their webhook to arrive.
+    // A cancelled order is still checked with Paystack rather than answered
+    // from our own record. The hold can expire seconds before a transfer
+    // lands, and telling that buyer "cancelled" would hide a payment we
+    // actually took.
     const verification = await paystackService.verifyTransaction(reference)
 
+    const paidAt = typeof verification.paid_at === 'string' ? verification.paid_at : new Date().toISOString()
+    const transactionId = verification.id !== undefined ? String(verification.id) : ''
+
     if (verification.status !== 'success') {
-      // Not necessarily a failure — bank transfer/USSD can still be
-      // clearing. Leave the order pending and let the frontend retry.
-      return res.status(200).json({ success: true, status: verification.status, tickets: [] })
+      // Not necessarily a failure — bank transfer and USSD can still be
+      // clearing, so a pending order stays pending and the frontend retries.
+      // A cancelled one answers 'cancelled': there is nothing left to wait for.
+      const status = order.status === 'cancelled' ? 'cancelled' : verification.status
+      return res.status(200).json({ success: true, status, tickets: [] })
     }
 
     if (verification.amount !== order.totalAmount) {
       console.error(
         `Amount mismatch for order ${order._id} on direct verify: expected ${order.totalAmount}, got ${verification.amount}`
       )
-      await failOrderAndRelease(order)
-      return res.status(400).json({ success: false, message: 'Amount mismatch, order flagged as failed' })
+      // The payment succeeded, for the wrong amount. Money was taken, so
+      // this is a refund, not a failure — marking it failed would release
+      // the seats and leave no record that anyone is owed anything.
+      await markRefundDue(
+        order,
+        { paidAt, transactionId },
+        `Paid ${verification.amount} against an order for ${order.totalAmount}`
+      )
+      return res.status(200).json({
+        success: true,
+        status: 'refund_due',
+        tickets: [],
+        message: REFUND_DUE_MESSAGE,
+      })
     }
 
-    const paidAt = typeof verification.paid_at === 'string' ? verification.paid_at : new Date().toISOString()
-    const transactionId = verification.id !== undefined ? String(verification.id) : ''
+    const result = await fulfillPaidOrder(order, { paidAt, transactionId })
 
-    await fulfillPaidOrder(order, { paidAt, transactionId })
+    // Do not announce 'paid' on the strength of having called it. Fulfilment
+    // refuses when the event is gone or the order had already closed, and
+    // this used to answer 'paid' with an empty ticket list either way.
+    if (!result.success) {
+      const after = await Order.findById(order._id).select('status')
+      return res.status(200).json({
+        success: true,
+        status: after?.status ?? 'refund_due',
+        tickets: [],
+        message: REFUND_DUE_MESSAGE,
+      })
+    }
 
     const tickets = await Ticket.find({ order: order._id })
     res.status(200).json({ success: true, status: 'paid', tickets })
@@ -711,13 +813,21 @@ export const handleWebhook: RequestHandler = async (req, res) => {
       return res.status(200).json({ success: true, message: 'Payment was not successful' })
     }
 
-    // Step 4 — sanity check the amount paid matches what we expect
+    // Step 4 — sanity check the amount paid matches what we expect.
+    // Only a charge.success event reaches here, so the money moved; it just
+    // moved in the wrong quantity. Marking it failed would release the seats
+    // and leave nothing recording that this buyer is owed a refund — the
+    // same mistake the verify endpoint used to make.
     if (amount !== order.totalAmount) {
       console.error(
         `Amount mismatch for order ${order._id}: expected ${order.totalAmount}, got ${amount}`
       )
-      await failOrderAndRelease(order)
-      return res.status(200).json({ success: true, message: 'Amount mismatch, order flagged as failed' })
+      await markRefundDue(
+        order,
+        { paidAt: new Date().toISOString(), transactionId: '' },
+        `Paid ${amount} against an order for ${order.totalAmount}`
+      )
+      return res.status(200).json({ success: true, message: 'Amount mismatch, refund due' })
     }
 
     // Steps 5-9 — mark paid, generate tickets, send email (shared with the

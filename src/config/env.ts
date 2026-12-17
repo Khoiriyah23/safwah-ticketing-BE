@@ -20,6 +20,10 @@ export const env = {
   paystackSecretKey: required('PAYSTACK_SECRET_KEY'),
   resendApiKey: required('RESEND_API_KEY'),
   emailFrom: required('EMAIL_FROM'),
+  // Where refund-due alerts go. Deliberately not required() — the VPS does
+  // not have this set, and a missing alert address must never stop the API
+  // from booting.
+  adminEmail: process.env.ADMIN_EMAIL ?? 'admin@safwahtickets.com',
   // Optional — falls back gracefully if unset, since Resend remains the
   // primary provider; Plunk is only used when Resend fails (e.g. daily
   // quota exceeded).

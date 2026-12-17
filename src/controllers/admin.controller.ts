@@ -4,9 +4,9 @@ import User, { type IUser } from '../models/User'
 import Event, { type IEvent } from '../models/Event'
 import Order, { type IOrder } from '../models/Order'
 import Ticket from '../models/Ticket'
-import TicketTier from '../models/TicketTier'
 import OrganizerProfile, { type IOrganizerProfile } from '../models/OrganizerProfile'
 import GuestPackage from '../models/GuestPackage'
+import { deleteEventIfUncommitted } from '../services/eventDeletion.service'
 
 // @route   GET /api/admin/stats
 // @desc    Platform overview stats
@@ -673,9 +673,13 @@ export const deleteEvent: RequestHandler<{ id: string }> = async (req, res, next
       return res.status(404).json({ success: false, message: 'Event not found' })
     }
 
-    await TicketTier.deleteMany({ event: event._id })
-    await Ticket.deleteMany({ event: event._id })
-    await Event.findByIdAndDelete(event._id)
+    // This used to delete the event, its tiers AND its tickets outright,
+    // with no check at all — destroying what buyers had paid for. It now
+    // runs the same guard as the organizer path.
+    const outcome = await deleteEventIfUncommitted(event._id)
+    if (!outcome.ok) {
+      return res.status(400).json({ success: false, message: outcome.message })
+    }
 
     res.status(200).json({ success: true, message: 'Event deleted' })
   } catch (error) {
