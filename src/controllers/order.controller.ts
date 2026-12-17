@@ -813,13 +813,21 @@ export const handleWebhook: RequestHandler = async (req, res) => {
       return res.status(200).json({ success: true, message: 'Payment was not successful' })
     }
 
-    // Step 4 — sanity check the amount paid matches what we expect
+    // Step 4 — sanity check the amount paid matches what we expect.
+    // Only a charge.success event reaches here, so the money moved; it just
+    // moved in the wrong quantity. Marking it failed would release the seats
+    // and leave nothing recording that this buyer is owed a refund — the
+    // same mistake the verify endpoint used to make.
     if (amount !== order.totalAmount) {
       console.error(
         `Amount mismatch for order ${order._id}: expected ${order.totalAmount}, got ${amount}`
       )
-      await failOrderAndRelease(order)
-      return res.status(200).json({ success: true, message: 'Amount mismatch, order flagged as failed' })
+      await markRefundDue(
+        order,
+        { paidAt: new Date().toISOString(), transactionId: '' },
+        `Paid ${amount} against an order for ${order.totalAmount}`
+      )
+      return res.status(200).json({ success: true, message: 'Amount mismatch, refund due' })
     }
 
     // Steps 5-9 — mark paid, generate tickets, send email (shared with the
