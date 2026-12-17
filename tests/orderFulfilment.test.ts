@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 // about what the database ends up holding, not about email or QR codes.
 vi.mock('../src/services/email.service', () => ({
   sendTicketEmail: vi.fn().mockResolvedValue(undefined),
+  sendRefundDueAlert: vi.fn().mockResolvedValue(undefined),
 }))
 vi.mock('../src/services/qrcode.service', () => ({
   generateQrCode: vi.fn().mockResolvedValue('https://qr.test/code.png'),
@@ -18,6 +19,7 @@ vi.mock('../src/services/paystack.service', () => ({
   initializeTransaction: vi.fn(),
 }))
 
+const { sendRefundDueAlert } = await import('../src/services/email.service')
 const { fulfillPaidOrder } = await import('../src/controllers/order.controller')
 const { default: Order } = await import('../src/models/Order')
 const { default: Event } = await import('../src/models/Event')
@@ -38,6 +40,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   for (const c of await mongoose.connection.db!.collections()) await c.deleteMany({})
+  vi.clearAllMocks()
 })
 
 const oid = () => new mongoose.Types.ObjectId()
@@ -147,23 +150,50 @@ describe('fulfilling a paid order', () => {
 
     expect(result.success).toBe(false)
     expect(await Ticket.countDocuments({ order: order._id })).toBe(0)
+
+    const updated = await Order.findById(order._id)
+    expect(updated!.status).toBe('refund_due')
+    expect(updated!.refundDueReason).toContain('cancelled')
+
+    // Cancelling already released these seats. Marking refund_due must not
+    // release them a second time and drive heldCount negative.
     const after = await TicketTier.findById(tier._id)
     expect(after!.soldCount).toBe(0)
     expect(after!.heldCount).toBe(0)
   })
 
-  it('leaves the order pending when its event has been deleted', async () => {
+  it('records a refund when its event has been deleted', async () => {
     // This is what stranded 22 orders: marked paid, then the event lookup
-    // failed, so no tickets and no way to retry.
-    const { order, event } = await scenario()
+    // failed — no tickets, no refund, and the expiry job retrying forever.
+    const { order, event, tier } = await scenario()
     await Event.deleteOne({ _id: event._id })
 
     const result = await fulfillPaidOrder(order, payment())
 
     expect(result.success).toBe(false)
-    const after = await Order.findById(order._id)
-    expect(after!.status).toBe('pending')
     expect(await Ticket.countDocuments({ order: order._id })).toBe(0)
+
+    const after = await Order.findById(order._id)
+    expect(after!.status).toBe('refund_due')
+    expect(after!.refundDueReason).toBe('Event no longer exists')
+    // The payment is recorded even though nothing was delivered — whoever
+    // processes the refund needs the transaction id.
+    expect(after!.paystackTransactionId).toBe('txn_1')
+
+    // It was still pending, so its seats go back rather than being held
+    // against a tier nobody can buy from.
+    expect((await TicketTier.findById(tier._id))!.heldCount).toBe(0)
+  })
+
+  it('alerts the admin once, however many times the webhook retries', async () => {
+    const { order, event } = await scenario()
+    await Event.deleteOne({ _id: event._id })
+
+    await fulfillPaidOrder(order, payment())
+    const second = await Order.findById(order._id)
+    await fulfillPaidOrder(second!, payment())
+
+    expect(vi.mocked(sendRefundDueAlert)).toHaveBeenCalledTimes(1)
   })
 
   it('reports an already-paid order as done without creating more', async () => {

@@ -496,6 +496,43 @@ export const sendApplicationReceivedEmail = async ({
   })
 }
 
+/**
+ * Tells the team money arrived that could not be turned into a ticket.
+ *
+ * Deliberately not behind noncriticalEmailsEnabled: this one means a buyer
+ * is owed a refund, and silence costs far more than a duplicate alert.
+ */
+export const sendRefundDueAlert = async ({
+  orderId,
+  amount,
+  reference,
+  buyerEmail,
+  reason,
+}: {
+  orderId: string
+  amount: number
+  reference?: string
+  buyerEmail?: string
+  reason: string
+}) => {
+  const body = `
+    <p style="font-size:15px; color:#444;">A payment was received that could not be fulfilled.</p>
+    <p style="font-size:14px; color:#666; line-height:1.8;">
+      <strong>Order:</strong> ${orderId}<br/>
+      <strong>Amount:</strong> &#8358;${(amount / 100).toLocaleString('en-NG')}<br/>
+      <strong>Paystack reference:</strong> ${reference ?? 'none recorded'}<br/>
+      <strong>Buyer:</strong> ${buyerEmail ?? 'unknown'}<br/>
+      <strong>Reason:</strong> ${reason}
+    </p>
+    <p style="font-size:14px; color:#666;">This buyer is owed their money back. Refund it in the Paystack dashboard, then set the order to <code>refunded</code>.</p>
+  `
+  return sendTransactionalEmail({
+    to: env.adminEmail,
+    subject: `Refund due — order ${orderId}`,
+    html: renderOrganizerEmailShell('Safwah', body),
+  })
+}
+
 const escapeEmailText = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 

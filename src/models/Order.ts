@@ -1,6 +1,15 @@
 import { Schema, model, type HydratedDocument, type Model, Types } from 'mongoose'
 
-export type OrderStatus = 'pending' | 'paid' | 'cancelled' | 'refunded' | 'failed'
+export type OrderStatus =
+  | 'pending'
+  | 'paid'
+  | 'cancelled'
+  | 'refunded'
+  | 'failed'
+  // Money taken that could not be turned into a ticket — the event was
+  // deleted, or payment landed after the order closed. Terminal, and the
+  // only status meaning a human owes the buyer their money back.
+  | 'refund_due'
 
 export interface OrderItem {
   tier: Types.ObjectId
@@ -26,6 +35,7 @@ export interface IOrder {
   paystackFee: number // Paystack's own processing fee, grossed up onto the buyer
   totalAmount: number // subtotal + platformFee + paystackFee — this is what buyer pays
   status: OrderStatus
+  refundDueReason?: string // set only alongside status 'refund_due'
   paystackReference?: string // Paystack payment reference — unique per transaction
   checkoutAnswers: { questionId: string; label: string; value: string }[] // answers to the organizer's checkout questions
   paystackTransactionId: string | null
@@ -104,8 +114,14 @@ const orderSchema = new Schema<IOrder, OrderModel>(
     // Order status lifecycle
     status: {
       type: String,
-      enum: ['pending', 'paid', 'cancelled', 'refunded', 'failed'],
+      enum: ['pending', 'paid', 'cancelled', 'refunded', 'failed', 'refund_due'],
       default: 'pending',
+    },
+
+    // Why money was taken that could not become a ticket. Written only
+    // alongside status 'refund_due', for whoever processes the refund.
+    refundDueReason: {
+      type: String,
     },
 
     // The unique+sparse index for this field is declared once below via

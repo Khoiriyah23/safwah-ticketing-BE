@@ -14,6 +14,7 @@ import { resolveEventSlug } from '../utils/eventSlug'
 import { cleanCheckoutFields, cleanPostPurchaseUrl } from '../utils/checkoutExtras'
 import { sanitizeDescription, descriptionText } from '../utils/sanitizeDescription'
 import { parseRegistrationWindow } from '../utils/registrationWindow'
+import { deleteEventIfUncommitted } from '../services/eventDeletion.service'
 
 const SPONSOR_LABELS = ['Powered by', 'Sponsored by', 'In partnership with'] as const
 const MAX_SPONSORS = 6
@@ -1172,15 +1173,10 @@ export const deleteEvent: RequestHandler<{ eventId: string }> = async (req, res,
       return res.status(403).json({ success: false, message: 'Not authorized to manage this event' })
     }
 
-    if (event.stats.totalTicketsSold > 0) {
-      return res.status(400).json({
-        success: false,
-        message: `Cannot delete this event — ${event.stats.totalTicketsSold} ticket(s) have already been sold. Unpublish it instead.`,
-      })
+    const outcome = await deleteEventIfUncommitted(event._id)
+    if (!outcome.ok) {
+      return res.status(400).json({ success: false, message: outcome.message })
     }
-
-    await Event.findByIdAndDelete(req.params.eventId)
-    await TicketTier.deleteMany({ event: event._id })
 
     res.status(200).json({ success: true, message: 'Event deleted successfully' })
   } catch (error) {
