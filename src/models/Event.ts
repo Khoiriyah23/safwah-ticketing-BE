@@ -174,6 +174,9 @@ const eventSchema = new Schema<IEvent, EventModel>(
         'religious',
         'sports',
         'exhibition',
+        // Group meal services, iftar sittings and catering contracts — a
+        // restaurant hosting people rather than an event hiring a venue.
+        'dining',
         'other',
       ],
       default: 'other',
