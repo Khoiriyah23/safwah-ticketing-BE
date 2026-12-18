@@ -546,9 +546,20 @@ export const deleteSite: RequestHandler<{ siteId: string }> = async (req, res, n
     const site = await findOwned(req.params.siteId, req.user!)
     if (!site) return res.status(404).json(notFound)
 
-    // RSVPs live in their own collection, so they have to go explicitly.
+    // RSVPs and wishes live in their own collections, so they have to go
+    // explicitly — removing the site document alone orphans them.
     await WeddingRsvp.deleteMany({ site: site._id })
+    await WeddingWish.deleteMany({ site: site._id })
+
+    // Captured before the document goes; the slug is needed afterwards.
+    const wasPublishedAt = site.status === 'published' ? site.slug : null
+
     await site.deleteOne()
+
+    // A published page is held in the edge cache and served from the
+    // couple's own subdomain. Without this purge their invitation stays
+    // visible to anyone with the link after they deleted it.
+    if (wasPublishedAt) void purgeWeddingPage(wasPublishedAt)
 
     res.status(200).json({ success: true, message: 'Wedding site deleted' })
   } catch (error) {
