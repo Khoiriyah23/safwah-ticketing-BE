@@ -100,6 +100,10 @@ export interface IEvent {
   // When true, the organizer issues tickets via CSV upload (bulk issuance)
   // instead of attendees claiming/buying. Opt-in at creation. Default false.
   bulkTicketing: boolean
+  // Published and fully working — tickets, bulk issuance, scanning — but
+  // kept out of the public events list. Reachable only by its direct link,
+  // for private group contracts, corporate bookings and invitations.
+  isUnlisted: boolean
   applicationForm: { questions: ApplicationQuestion[] }
   checkoutFields: ApplicationQuestion[] // extra questions buyers answer at checkout / RSVP
   postPurchaseUrl: string | null // e.g. a WhatsApp group; shown to buyers only
@@ -170,6 +174,9 @@ const eventSchema = new Schema<IEvent, EventModel>(
         'religious',
         'sports',
         'exhibition',
+        // Group meal services, iftar sittings and catering contracts — a
+        // restaurant hosting people rather than an event hiring a venue.
+        'dining',
         'other',
       ],
       default: 'other',
@@ -355,6 +362,15 @@ const eventSchema = new Schema<IEvent, EventModel>(
     },
 
     bulkTicketing: {
+      type: Boolean,
+      default: false,
+    },
+
+    // Every event that already exists lacks this field entirely — a default
+    // applies only to new documents. The public query must therefore test
+    // { $ne: true } and never { isUnlisted: false }, which would match none
+    // of them and empty the events page.
+    isUnlisted: {
       type: Boolean,
       default: false,
     },
