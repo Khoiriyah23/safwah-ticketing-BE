@@ -63,6 +63,7 @@ interface CreateEventBody {
   checkInMode?: string
   checkInsPerDay?: number
   bulkTicketing?: boolean
+  isUnlisted?: boolean
   registrationStartDate?: string | null
   registrationEndDate?: string | null
   applicationRequired?: boolean
@@ -92,6 +93,7 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
       checkInMode,
       checkInsPerDay,
       bulkTicketing,
+      isUnlisted,
       applicationRequired,
       applicationForm,
     } = req.body
@@ -229,6 +231,7 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
       // Bulk issuance produces a zip of QR codes for an usher to scan, which
       // means nothing for an online event — no gate, no scanner.
       bulkTicketing: safeEventType === 'invitation' && !isOnline && !!bulkTicketing,
+      isUnlisted: !!isUnlisted,
       applicationRequired: !!applicationRequired,
       applicationForm: applicationRequired ? applicationForm : undefined,
       // The organizer's own attendee cap, set at creation like a paid tier's
@@ -627,6 +630,10 @@ export const listEvents: RequestHandler<unknown, unknown, unknown, ListEventsQue
 // events that haven't ended yet; timeframe=past shows only ones that have.
 const filter: FilterQuery<IEvent> = {
   status: 'published',
+  // $ne: true, not isUnlisted: false. Events created before this field
+  // existed do not carry it at all, and an equality test would match none
+  // of them — emptying the public events page.
+  isUnlisted: { $ne: true },
   endDate: isPastTimeframe ? { $lt: new Date() } : { $gte: new Date() },
 }
 if (eventType === 'paid' || eventType === 'invitation') {
@@ -887,6 +894,7 @@ export const updateEventSponsors: RequestHandler<
 interface UpdateEventBody {
   // Off is always allowed; on only while the event is still a draft.
   bulkTicketing?: boolean
+  isUnlisted?: boolean
   // undefined leaves it alone, null clears it back to granted capacity,
   // a number sets it exactly.
   attendeeLimit?: number | null
@@ -1025,6 +1033,11 @@ const nextVenue = venue
     if (category) event.category = category as typeof event.category
     if (coverImage !== undefined) event.coverImage = coverImage
     event.venue = nextIsOnline ? undefined : nextVenue
+    // Toggleable at any time, unlike bulk issuance: listing an event or
+    // hiding it grants the organizer nothing and consumes no quota.
+    if (req.body.isUnlisted !== undefined) {
+      event.isUnlisted = !!req.body.isUnlisted
+    }
     if (req.body.bulkTicketing !== undefined && event.eventType === 'invitation') {
       if (req.body.bulkTicketing === false) {
         // Always allowed — the organizer is giving a feature up, not gaining
