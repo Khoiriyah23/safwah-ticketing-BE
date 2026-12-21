@@ -16,6 +16,7 @@ import {
   scheduleItems,
   startIso,
   SUBMISSION_ID_FIELD,
+  RSVP_ONCE,
   SUBMISSION_ID_INIT,
 } from './shared'
 
@@ -359,6 +360,7 @@ export const renderAurora: TemplateRenderer = ({
   (function(){
     var form=document.getElementById('rsvpForm'); if(!form) return;
     ${SUBMISSION_ID_INIT}
+    ${RSVP_ONCE(siteId)}
     var out=document.getElementById('rsvpMsg');
     var endpoint=form.getAttribute('data-endpoint'); if(!endpoint) return;
     form.addEventListener('submit',function(event){
@@ -373,8 +375,9 @@ export const renderAurora: TemplateRenderer = ({
           if(result.ok){
             form.style.display='none';
             out.className='note center ok';
-            out.textContent=result.json.message||'Thank you, your response has been recorded';
-          } else {
+            rsvpRemember();
+            out.textContent=result.json.message||'Thank you, your response has been recorded';    
+                  } else {
             out.className='note center err';
             out.textContent=result.json.message||'Please check your details and try again';
             button.disabled=false;

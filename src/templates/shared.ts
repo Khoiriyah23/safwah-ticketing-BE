@@ -356,6 +356,39 @@ export const MOTION_INIT = `
   })();
   </script>`
 
+/**
+ * Remembers on this device that a reply was already sent.
+ *
+ * Deliberately not a lock. Shared phones are ordinary — one handset goes round
+ * a family, and a guest replies for a relative who does not use WhatsApp.
+ * Blocking the second reply would quietly cost the couple guests from their
+ * headcount, which is worse than a duplicate they can see.
+ *
+ * So: no blank form on a return visit, and a plain way to reply again on
+ * purpose. Declared inside each template's RSVP script, so rsvpRemember() is
+ * in scope where the submit succeeds.
+ */
+export const RSVP_ONCE = (siteId: string): string => `
+    var rsvpKey='safwah_rsvp_'+${JSON.stringify(siteId)};
+    function rsvpRemember(){ try{ localStorage.setItem(rsvpKey,'1') }catch(e){} }
+    (function(){
+      // boarding-pass declares form without guaranteeing it exists, so this
+      // checks rather than assuming every caller has already returned early.
+      if(!form) return;
+      var already=false; try{ already=localStorage.getItem(rsvpKey)==='1' }catch(e){}
+      if(!already) return;
+      var out=document.getElementById('rsvpMsg'); if(!out) return;
+      form.style.display='none';
+      out.textContent='You have already replied from this device. ';
+      var again=document.createElement('button');
+      again.type='button';
+      again.textContent='Reply for someone else';
+      again.style.cssText='background:none;border:0;padding:0;font:inherit;'
+        +'text-decoration:underline;cursor:pointer;color:inherit';
+      again.addEventListener('click',function(){ form.style.display=''; out.textContent='' });
+      out.appendChild(again);
+    })();`
+
 export const SUBMISSION_ID_FIELD = '<input type="hidden" name="submissionId">'
 
 export const SUBMISSION_ID_INIT = `(function(){
