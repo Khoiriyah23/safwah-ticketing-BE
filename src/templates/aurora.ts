@@ -513,14 +513,19 @@ a{color:inherit}
 .hero-media img{width:100%;height:100%;object-fit:cover;
   animation:sf-drift 26s ease-in-out infinite alternate}
 .hero-media::after{content:"";position:absolute;inset:0;
-  background:linear-gradient(180deg,rgba(0,0,0,.42) 0%,rgba(0,0,0,.18) 32%,var(--page) 97%)}
+  /* Strongest behind the names, which sit around the middle. Lighter at the
+     top and bottom so the photograph a couple chose is actually visible —
+     a scrim that reaches page colour early buries the whole point. */
+  background:linear-gradient(180deg,rgba(0,0,0,.34) 0%,rgba(0,0,0,.5) 44%,
+    rgba(0,0,0,.44) 72%,var(--page) 100%)}
 .hero.no-photo .hero-media{background:
   radial-gradient(130% 80% at 50% 0%,color-mix(in srgb,var(--accent) 24%,var(--page)) 0%,var(--page) 68%)}
-.hero>*:not(.hero-media){position:relative;z-index:1}
+.hero>*:not(.hero-media):not(.cue){position:relative;z-index:1}
 @keyframes sf-drift{from{transform:scale(1.02)}to{transform:scale(1.11)}}
 
 .lede{font-size:.66rem;letter-spacing:.42em;text-transform:uppercase;margin:0 0 26px;color:var(--accent)}
-h1{font-size:clamp(2.7rem,13vw,5.6rem);line-height:1;margin:0;letter-spacing:-.015em}
+h1{font-size:clamp(2rem,9.5vw,5rem);line-height:1.04;margin:0;letter-spacing:-.015em;
+  overflow-wrap:break-word;max-width:100%}
 .hero .rule{width:58px;height:1px;background:var(--accent);margin:30px auto;opacity:.85}
 .hero .when{font-size:.78rem;letter-spacing:.3em;text-transform:uppercase;margin:0}
 .hero .where{font-size:.78rem;letter-spacing:.08em;margin:10px 0 0;opacity:.78}

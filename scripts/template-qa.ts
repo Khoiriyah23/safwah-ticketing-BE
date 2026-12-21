@@ -34,8 +34,6 @@ import { getRenderer, listTemplates } from '../src/templates/registry'
 const CHROME = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe'
 const OUT = resolve(__dirname, '../.qa')
 
-const CHECKPOINTS = [0, 25, 50, 75, 100]
-
 const VIEWPORTS = [
   { name: 'phone', width: 390, height: 844 },
   { name: 'desktop', width: 1280, height: 900 },
@@ -49,6 +47,12 @@ const FULL = {
   partner1: 'Yusuf',
   partner2: 'Aisha',
   tagline: 'Walimatun Nikkah',
+  // A stand-in photograph, inline so the QA run needs no network and no
+  // Cloudinary account. Aurora is built around a full-bleed image and every
+  // shot so far has been its no-photo fallback — the main thing the template
+  // does has never been looked at.
+  heroPhoto:
+    "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1200' height='1600'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0.6' y2='1'%3E%3Cstop offset='0' stop-color='%238a6b4f'/%3E%3Cstop offset='0.55' stop-color='%234a3340'/%3E%3Cstop offset='1' stop-color='%231a1420'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='1200' height='1600' fill='url(%23g)'/%3E%3Ccircle cx='620' cy='700' r='260' fill='%23000' opacity='0.18'/%3E%3C/svg%3E",
   brideParents: 'Mr. & Mrs. Adebimpe',
   groomParents: 'Alhaji & Alhaja Olamilekan',
   date: '2027-02-20',
@@ -96,14 +100,21 @@ const FIXTURES = [
  * and a screenshot taken mid-glide catches the page halfway to where it was
  * asked to go.
  */
-const scrollTo = (percent: number) => `
-<script>
-  document.documentElement.style.scrollBehavior='auto';
-  addEventListener('load',function(){
-    var max=Math.max(0,document.body.scrollHeight-innerHeight);
-    scrollTo(0,Math.round(max*${percent / 100}));
-  });
-</script>`
+const stillPage = (viewportHeight: number) => `
+<style>
+  /* The window is made document-tall to capture the whole page in one shot,
+     and 100svh heroes grow with it. Pin them to the real viewport height so
+     the picture matches what a guest sees. */
+  .hero{min-height:${viewportHeight}px !important;height:auto !important}
+  /* Motion off for the shutter. The reveal observer does not run under
+     virtual time, so without this every section below the hero photographs
+     as an empty background — which is what the first run produced. These
+     shots are for judging layout; whether the reveals look right is for a
+     real browser. */
+  .js section,.js [data-reveal]{opacity:1 !important;transform:none !important}
+  .hero > *{animation:none !important;opacity:1 !important;transform:none !important}
+</style>
+`
 
 /**
  * Walks the whole page, then reports. Written into the title because that is
@@ -245,24 +256,43 @@ for (const template of listTemplates()) {
         console.log(`ok    ${label}  (${height}px, ${read('sections')} sections)`)
       }
 
-      // ---- checkpoint screenshots, for the complete invitation only ----
+            // ---- one full-page shot, for the complete invitation only ----
       // An empty draft has nothing to look at below the fold.
       if (fixture.name !== 'full') continue
 
-      for (const percent of CHECKPOINTS) {
-        const page = join(work, `${template.id}-${view.name}-${percent}.html`)
-        writeFileSync(page, html + scrollTo(percent), 'utf8')
+      // Not five scrolled shots. Headless Chrome paints only the viewport it
+      // starts with, so a page scrolled somewhere new captures as unpainted
+      // background — the DOM is correct, the picture is not. Making the
+      // window as tall as the document sidesteps it entirely, and a full-page
+      // image is how you would review a design anyway.
+      const page = join(work, `${template.id}-${view.name}-full.html`)
+      writeFileSync(page, html + stillPage(view.height), 'utf8')
 
-        const shot = join(OUT, `${template.id}-${view.name}-${String(percent).padStart(3, '0')}.png`)
-        chrome([
-          '--headless',
-          `--window-size=${view.width},${view.height}`,
-          // Long enough for the webfonts to arrive and the reveals to settle.
-          '--virtual-time-budget=7000',
-          `--screenshot=${shot}`,
-          fileUrl(page),
-        ])
-      }
+      const tall = Math.min(Math.max(height, view.height), 14000)
+
+      // The invitation goes inside an iframe of exactly the viewport width.
+      // A tall window does not keep its width — Chrome lays the page out far
+      // wider than asked, so a "phone" shot silently becomes a tablet one and
+      // everything looks clipped. An iframe's own layout viewport is whatever
+      // width it is given, so this is the width the page really sees.
+      const frame = join(work, `${template.id}-${view.name}-frame.html`)
+      writeFileSync(
+        frame,
+        `<!doctype html><meta charset="utf-8">
+<style>html,body{margin:0;padding:0;background:#fff}
+iframe{border:0;display:block;width:${view.width}px;height:${tall}px}</style>
+<iframe src="${template.id}-${view.name}-full.html" scrolling="no"></iframe>`,
+        'utf8',
+      )
+
+      const shot = join(OUT, `${template.id}-${view.name}.png`)
+      chrome([
+        `--window-size=${view.width},${tall}`,
+        // Long enough for the webfonts to arrive before the shutter.
+        '--virtual-time-budget=7000',
+        `--screenshot=${shot}`,
+        fileUrl(frame),
+      ])
     }
   }
 }
