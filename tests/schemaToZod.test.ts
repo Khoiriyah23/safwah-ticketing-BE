@@ -133,7 +133,10 @@ describe('verse rows', () => {
 
 describe('missingRequired', () => {
   it('lists labels a couple can act on, not field keys', () => {
-    expect(missingRequired(template, {})).toContain('First name')
+    // Deliberately the real label, not a key. A couple reads "Groom's name"
+    // and knows which box to fill; "partner1" tells them nothing.
+    expect(missingRequired(template, {})).toContain("Groom's name")
+    expect(missingRequired(template, {})).toContain("Bride's name")
   })
 
   it('returns nothing once the site is complete', () => {
