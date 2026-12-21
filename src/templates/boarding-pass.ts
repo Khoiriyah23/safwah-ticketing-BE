@@ -15,7 +15,8 @@ import {
   scheduleItems,
   startIso,
   SUBMISSION_ID_FIELD,
-    SUBMISSION_ID_INIT,
+  RSVP_ONCE,
+  SUBMISSION_ID_INIT,  
   MOTION_CSS,
   MOTION_INIT,
 } from './shared'
@@ -782,6 +783,7 @@ ${showRsvp ? '<a class="sticky" href="#rsvp">RSVP</a>' : ''}
   var form=document.getElementById('rsvpForm');
   var endpoint=form?form.getAttribute('data-endpoint'):'';
   ${SUBMISSION_ID_INIT}
+  ${RSVP_ONCE(siteId)}
   if(form&&endpoint){
     var out=document.getElementById('rsvpMsg');
     form.addEventListener('submit',function(event){
@@ -796,8 +798,9 @@ ${showRsvp ? '<a class="sticky" href="#rsvp">RSVP</a>' : ''}
           if(result.ok){
             form.style.display='none';
             out.className='note ok';
+            rsvpRemember();
             out.textContent=result.json.message||'Thank you, your response has been recorded';
-          } else {
+                      } else {
             out.className='note err';
             out.textContent=result.json.message||'Please check your details and try again';
             button.disabled=false;
