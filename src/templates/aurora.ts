@@ -486,6 +486,9 @@ export const renderAurora: TemplateRenderer = ({
 <meta property="og:title" content="${esc(titleOf(c))}">
 <meta property="og:description" content="${esc(description)}">
 ${hero ? `<meta property="og:image" content="${esc(img(c.heroPhoto, 'f_auto,q_auto,w_1200,h_630,c_fill,g_faces'))}">` : ''}
+${hero ? '<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">' : ''}
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Safwah">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?${fonts}&display=swap">
@@ -511,6 +514,10 @@ a{color:inherit}
   align-items:center;justify-content:center;text-align:center;padding:92px 24px 110px;overflow:hidden}
 .hero-media{position:absolute;inset:0;z-index:0}
 .hero-media img{width:100%;height:100%;object-fit:cover;
+  /* Faces sit in the upper third of almost every photograph people choose.
+     Cropping from the centre takes the head off a standing portrait, which
+     is exactly what a couple uploads. */
+  object-position:center 28%;
   animation:sf-drift 26s ease-in-out infinite alternate}
 .hero-media::after{content:"";position:absolute;inset:0;
   /* Strongest behind the names, which sit around the middle. Lighter at the

@@ -28,8 +28,9 @@ const HEIGHT = 800
  * Muslim template renders on its own is enough to show the design.
  */
 const sample = {
-  partner1: 'Aisha',
-  partner2: 'Yusuf',
+    // Groom first, matching the field labels — partner1 is "Groom's name".
+  partner1: 'Yusuf',
+  partner2: 'Aisha',
   tagline: 'Walimatun Nikkah',
   brideParents: 'Mr. & Mrs. Adebimpe',
   groomParents: 'Alhaji & Alhaja Olamilekan',

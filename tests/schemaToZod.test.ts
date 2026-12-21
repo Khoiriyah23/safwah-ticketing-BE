@@ -5,8 +5,9 @@ import { missingRequired, schemaToZod } from '../src/templates/schemaToZod'
 const template = getTemplate('classic-gold')!
 
 const complete = {
-  partner1: 'Aisha',
-  partner2: 'Yusuf',
+  // Groom first, matching the field labels — partner1 is "Groom's name".
+  partner1: 'Yusuf',
+  partner2: 'Aisha',
   date: '2027-03-13',
   venueName: 'Ilara Hall',
 }
