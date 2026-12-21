@@ -15,8 +15,9 @@ import {
    scheduleItems,
   startIso,
   SUBMISSION_ID_FIELD,
-    SUBMISSION_ID_INIT,
-  MOTION_CSS,
+  RSVP_ONCE,
+  SUBMISSION_ID_INIT,
+    MOTION_CSS,
   MOTION_INIT,
 } from './shared'
 
@@ -488,7 +489,8 @@ export const renderClassicGold: TemplateRenderer = ({ content, siteId, mode, api
   (function(){
     var form=document.getElementById('rsvpForm'); if(!form) return;
     ${SUBMISSION_ID_INIT}
-    var out=document.getElementById('rsvpMsg');
+    ${RSVP_ONCE(siteId)}   
+     var out=document.getElementById('rsvpMsg');
     var endpoint=form.getAttribute('data-endpoint'); if(!endpoint) return;
     form.addEventListener('submit',function(event){
       event.preventDefault();
@@ -502,8 +504,9 @@ export const renderClassicGold: TemplateRenderer = ({ content, siteId, mode, api
           if(result.ok){
             form.style.display='none';
             out.className='note ok';
-            out.textContent=result.json.message||'Thank you, your response has been recorded';
-          } else {
+            rsvpRemember();
+            out.textContent=result.json.message||'Thank you, your response has been recorded';     
+                 } else {
             out.className='note err';
             out.textContent=result.json.message||'Please check your details and try again';
             button.disabled=false;
