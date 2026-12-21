@@ -15,7 +15,9 @@ import {
    scheduleItems,
   startIso,
   SUBMISSION_ID_FIELD,
-  SUBMISSION_ID_INIT,
+    SUBMISSION_ID_INIT,
+  MOTION_CSS,
+  MOTION_INIT,
 } from './shared'
 
 /**
@@ -688,6 +690,7 @@ footer{text-align:center;padding:46px 26px 60px;border-top:1px solid var(--line)
 .hash{font-family:var(--script);font-size:1.9rem;color:var(--accent);margin:0 0 10px}
 .credit{font-size:.66rem;letter-spacing:.2em;text-transform:uppercase;opacity:.4;margin:0}
 .credit a{color:inherit}
+${MOTION_CSS}
 </style>
 </head>
 <body>
@@ -736,6 +739,7 @@ ${countdownScript}
 ${rsvpScript}
 ${copyScript}
 ${wishScript}
+${MOTION_INIT}
 </body>
 </html>`
 }

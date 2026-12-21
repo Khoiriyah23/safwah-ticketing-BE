@@ -304,6 +304,58 @@ export const coupleNames = (content: WeddingContent): string =>
  * initialiser, or the reverse. The initialiser is self-contained and can be
  * dropped anywhere in a template's script block.
  */
+/**
+ * Motion for a published invitation, shared so every template moves the same
+ * way and the rules below are written once.
+ *
+ * The important inversion: nothing is hidden by default. The CSS only applies
+ * under a `js` class that the script adds, and the script removes it again if
+ * anything throws. A guest whose JavaScript is blocked, slow or broken sees
+ * the whole invitation — never a blank page on someone's wedding day.
+ *
+ * Targets `section` and the hero's children directly, so a template needs no
+ * markup changes to take part. No library, no scroll listener, one observer.
+ */
+export const MOTION_CSS = `
+@media (prefers-reduced-motion:no-preference){
+  .js section,.js [data-reveal]{opacity:0;transform:translateY(22px);
+    transition:opacity .8s cubic-bezier(.2,.7,.3,1),transform .8s cubic-bezier(.2,.7,.3,1)}
+  .js section.seen,.js [data-reveal].seen{opacity:1;transform:none}
+  .js .hero>*{animation:sf-enter .9s cubic-bezier(.2,.7,.3,1) both}
+  .js .hero>*:nth-child(1){animation-delay:.05s}
+  .js .hero>*:nth-child(2){animation-delay:.17s}
+  .js .hero>*:nth-child(3){animation-delay:.29s}
+  .js .hero>*:nth-child(4){animation-delay:.41s}
+  .js .hero>*:nth-child(5){animation-delay:.53s}
+  .js .hero>*:nth-child(6){animation-delay:.65s}
+  .js .hero>*:nth-child(n+7){animation-delay:.74s}
+  @keyframes sf-enter{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+}`
+
+export const MOTION_INIT = `
+  <script>
+  (function(){
+    try{
+      if(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      document.documentElement.classList.add('js');
+      var targets=document.querySelectorAll('section,[data-reveal]');
+      if(!('IntersectionObserver' in window)){
+        for(var i=0;i<targets.length;i++) targets[i].classList.add('seen');
+        return;
+      }
+      var io=new IntersectionObserver(function(es){
+        for(var i=0;i<es.length;i++){
+          if(es[i].isIntersecting){ es[i].target.classList.add('seen'); io.unobserve(es[i].target) }
+        }
+      },{rootMargin:'0px 0px -12% 0px',threshold:.04});
+      for(var j=0;j<targets.length;j++) io.observe(targets[j]);
+    }catch(e){
+      // Put everything back rather than leaving sections hidden.
+      try{ document.documentElement.classList.remove('js') }catch(_){}
+    }
+  })();
+  </script>`
+
 export const SUBMISSION_ID_FIELD = '<input type="hidden" name="submissionId">'
 
 export const SUBMISSION_ID_INIT = `(function(){
