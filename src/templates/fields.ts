@@ -80,8 +80,8 @@ export const BOARDING_FIELDS: FieldDef[] = [
 
 export const COMMON_FIELDS: FieldDef[] = [  { key: 'rsvpEnabled', label: 'Collect RSVPs', group: 'settings', type: 'boolean', default: true },
   // Couple
-  { key: 'partner1', label: 'First name', group: 'couple', type: 'text', required: true, maxLength: 40, placeholder: 'Aisha' },
-  { key: 'partner2', label: 'Second name', group: 'couple', type: 'text', required: true, maxLength: 40, placeholder: 'Yusuf' },
+  { key: 'partner1', label: "Groom's name", group: 'couple', type: 'text', required: true, maxLength: 40, placeholder: 'Yusuf' },
+  { key: 'partner2', label: "Bride's name", group: 'couple', type: 'text', required: true, maxLength: 40, placeholder: 'Aisha' },
   { key: 'tagline', label: 'Short line', group: 'couple', type: 'text', maxLength: 90, placeholder: 'Waleematul Nikkah' },
 
   // Families
