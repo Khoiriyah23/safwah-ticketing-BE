@@ -1,4 +1,5 @@
 import { BOARDING_FIELDS, COMMON_FIELDS, GROUPS, JOURNEY_GROUP, VERSES } from './fields'
+import { renderAurora } from './aurora'
 import { renderBoardingPass } from './boarding-pass'
 import { renderClassicGold } from './classic-gold'
 import type { TemplateRenderer } from './content'
@@ -15,7 +16,7 @@ import type { TemplateDef } from './types'
  * than a couple's failed publish on the morning of their wedding.
  */
 
-export type TemplateId = 'classic-gold' | 'boarding-pass'
+export type TemplateId = 'classic-gold' | 'boarding-pass' | 'aurora'
 
 /**
  * A template's own colours become the couple's starting point. They may
@@ -53,11 +54,22 @@ const TEMPLATES: (TemplateDef & { id: TemplateId })[] = [
       ...BOARDING_FIELDS,
     ],
   },
+  {
+    id: 'aurora',
+    name: 'Aurora',
+    description:
+      'Cinematic and dark. A full-height photograph, oversized countdown and a quiet gold line through everything.',
+    version: 1,
+    thumbnail: '/templates/aurora.png',
+    groups: GROUPS,
+    fields: withColours('#C9A86A', '#121019'),
+  },
 ]
 
 const RENDERERS: Record<TemplateId, TemplateRenderer> = {
   'classic-gold': renderClassicGold,
   'boarding-pass': renderBoardingPass,
+  aurora: renderAurora,
 }
 
 // Keyed by plain string, deliberately. A template id arriving in a request or
