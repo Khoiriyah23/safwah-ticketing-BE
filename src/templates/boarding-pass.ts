@@ -15,7 +15,9 @@ import {
   scheduleItems,
   startIso,
   SUBMISSION_ID_FIELD,
-  SUBMISSION_ID_INIT,
+    SUBMISSION_ID_INIT,
+  MOTION_CSS,
+  MOTION_INIT,
 } from './shared'
 
 /**
@@ -606,6 +608,7 @@ footer .credit a{color:inherit}
   background:var(--accent);color:#fff;text-decoration:none;border-radius:100px;padding:13px 26px;
   font-size:.62rem;letter-spacing:.2em;text-transform:uppercase;box-shadow:0 12px 26px -12px rgba(47,27,80,.8)}
 .sticky.show{transform:translate(-50%,0)}
+${MOTION_CSS}
 </style>
 </head>
 <body>
@@ -809,6 +812,7 @@ ${showRsvp ? '<a class="sticky" href="#rsvp">RSVP</a>' : ''}
   }
 })();
 </script>
+${MOTION_INIT}
 </body>
 </html>`
 }
