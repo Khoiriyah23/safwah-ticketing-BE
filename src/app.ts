@@ -29,6 +29,11 @@ const STATIC_ORIGINS = [
   'http://localhost:3000',
   'http://localhost:5173',
   'http://127.0.0.1:5173',
+  // vite preview serves the production build on 4173, which is the only way
+  // to test what actually ships. Without these, signing in against a preview
+  // build fails CORS and reports itself as a connection problem.
+  'http://localhost:4173',
+  'http://127.0.0.1:4173',
   'https://id-preview--0a599a4b-224e-4166-9f14-a5eb7c4d9ffa.lovable.app',
   'https://safwahtickets.com',
   'https://www.safwahtickets.com',
