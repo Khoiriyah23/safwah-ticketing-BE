@@ -1,4 +1,7 @@
-node_modules/
+node_modules
+
+# Checkpoint screenshots from scripts/template-qa.ts — for looking at, not committing.
+.qa//
 .env
 .DS_Store
 npm-debug.log*
