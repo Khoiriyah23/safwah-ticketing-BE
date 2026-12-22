@@ -12,7 +12,8 @@ import {
   updateOrganizerApproval,
   updateOrganizerFreeTier,
   getTransactions,
-  getOrganizerPayoutSummary,
+  getOrganizerPayoutSummary,
+  refreshOrganizerPayouts,
   getOrganizerPayoutDetail,
   adminSetEventStatus,
   deleteEvent,
@@ -43,6 +44,7 @@ router.delete('/events/:id', deleteEvent)
 router.get('/organizers', getOrganizers)
 router.patch('/organizers/:id/approve', updateOrganizerApproval)
 router.patch('/organizers/:id/free-tier', updateOrganizerFreeTier)
+router.post('/organizers/refresh-payouts', refreshOrganizerPayouts)
 router.get('/organizers/payouts', getOrganizerPayoutSummary)
 router.get('/organizers/:id/payouts', getOrganizerPayoutDetail)
 router.get('/transactions', getTransactions)

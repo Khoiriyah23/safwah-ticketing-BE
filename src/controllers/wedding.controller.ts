@@ -721,6 +721,33 @@ export const deleteWish: RequestHandler<{ siteId: string; wishId: string }> = as
   }
 }
 
+// @route   DELETE /api/weddings/sites/:siteId/rsvps/:rsvpId
+// @desc    Removes one reply. A duplicate from a guest who was not sure it
+//          sent, or someone replying as a joke — without this the couple is
+//          stuck with a headcount they know is wrong and cannot correct.
+//          Scoped to the site so an id alone cannot reach another couple's.
+export const deleteRsvp: RequestHandler<{ siteId: string; rsvpId: string }> = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const site = await findOwned(req.params.siteId, req.user!)
+    if (!site) return res.status(404).json(notFound)
+
+    if (!Types.ObjectId.isValid(req.params.rsvpId)) {
+      return res.status(404).json(notFound)
+    }
+
+    const rsvp = await WeddingRsvp.findOneAndDelete({ _id: req.params.rsvpId, site: site._id })
+    if (!rsvp) return res.status(404).json(notFound)
+
+    res.status(200).json({ success: true })
+  } catch (error) {
+    next(error)
+  }
+}
+
 const rsvpSchema = z.object({
   guestName: z.string().trim().min(1, 'Please tell us your name').max(120),
   phone: z.string().trim().max(40).optional().or(z.literal('')),

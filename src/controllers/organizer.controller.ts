@@ -235,6 +235,12 @@ export const updateProfile: RequestHandler<unknown, unknown, UpdateProfileBody> 
         accountNumber,
         accountName: resolved.account_name,
         isVerified: true,
+        // Paystack's own answer, recorded as given. A fresh subaccount is
+        // normally not yet verified, and saying so here is the point —
+        // storing an optimistic true is what hid the problem last time.
+        payoutVerified:
+          typeof subaccount.is_verified === 'boolean' ? subaccount.is_verified : null,
+        payoutCheckedAt: new Date(),
       }
     }
 
