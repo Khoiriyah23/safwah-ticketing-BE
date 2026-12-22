@@ -28,6 +28,12 @@ export const env = {
   // primary provider; Plunk is only used when Resend fails (e.g. daily
   // quota exceeded).
   plunkApiKey: process.env.PLUNK_API_KEY,
+  // Optional, both. Without a key the AI draft endpoint answers 503 and the
+  // builder simply offers the empty form, which is how it worked before —
+  // a missing key must never stop the API booting. The model is pinned
+  // rather than tracking 'latest', so it cannot change under a live feature.
+  geminiApiKey: process.env.GEMINI_API_KEY,
+  aiDraftModel: process.env.AI_DRAFT_MODEL ?? 'gemini-3.5-flash-lite',
   frontendUrl: required('FRONTEND_URL'),
   // Wedding sites live at {slug}.{this}. Deliberately not required() — a
   // missing value would only break wedding links, and should not stop the
