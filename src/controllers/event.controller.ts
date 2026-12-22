@@ -114,7 +114,12 @@ export const createEvent: RequestHandler<unknown, unknown, CreateEventBody> = as
     if (!organizerProfile.paystack.isVerified || !organizerProfile.paystack.subaccountCode) {
       return res.status(403).json({
         success: false,
-        message: 'Your payout account is not verified yet. Please complete your bank details first.',
+        // Deliberately avoids the word "verified". Paystack has a
+        // verification of its own that an organizer can do nothing about,
+        // and this one is entirely in their hands — two fields in settings.
+        // One word for both things sends people to support over the wrong
+        // problem.
+        message: 'Please add your bank details before creating an event, so we can pay you what you sell.',
       })
     }
 
