@@ -100,7 +100,7 @@ describe('checkPayoutReadiness', () => {
     const result = await checkPayoutReadiness(profile.user)
 
     expect(result.blocked).toBe(true)
-    expect(result.message).toMatch(/held rather than paid/i)
+    expect(result.message).toMatch(/still verifying your payout/i)
   })
 
   it('blocks an organizer with no bank account at all', async () => {
