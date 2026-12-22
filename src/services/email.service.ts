@@ -536,6 +536,44 @@ export const sendRefundDueAlert = async ({
 const escapeEmailText = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
+/**
+ * Sent the moment a paid event goes live with a payout account Paystack has
+ * not verified.
+ *
+ * The organizer is never held up — they publish and sell. But Paystack holds
+ * an unverified subaccount's share instead of paying it, so this is the
+ * window where verifying them costs nothing. Miss it and the first anyone
+ * knows is an organizer asking where his money is, which is how December
+ * 2026 went for three days.
+ */
+export const sendPayoutUnverifiedAlert = async ({
+  organizerName,
+  organizerEmail,
+  eventTitle,
+  subaccountCode,
+}: {
+  organizerName: string
+  organizerEmail: string
+  eventTitle: string
+  subaccountCode: string | null
+}) => {
+  const body = `
+    <p style="font-size:15px; color:#444;">A paid event just went live, and Paystack has not verified the organizer's payout account.</p>
+    <p style="font-size:14px; color:#666; line-height:1.8;">
+      <strong>Organizer:</strong> ${escapeEmailText(organizerName)}<br/>
+      <strong>Email:</strong> ${escapeEmailText(organizerEmail)}<br/>
+      <strong>Event:</strong> ${escapeEmailText(eventTitle)}<br/>
+      <strong>Subaccount:</strong> ${escapeEmailText(subaccountCode ?? 'none on file')}
+    </p>
+    <p style="font-size:14px; color:#666;">Tickets can sell now, but Paystack will hold this organizer's share rather than pay it. Open Paystack &rarr; Subaccounts, run <strong>Verify Subaccounts</strong>, then press <strong>Re-check payouts</strong> in the Safwah admin.</p>
+  `
+  return sendTransactionalEmail({
+    to: env.adminEmail,
+    subject: `Verify payout account — ${organizerName}`,
+    html: renderOrganizerEmailShell('Safwah', body),
+  })
+}
+
 const merchEmailButton = (url: string, label: string): string =>
   `<a href="${url}" style="display:inline-block; background:#0f1f3d; color:#fff; padding:12px 24px; border-radius:8px; text-decoration:none; font-size:14px;">${label}</a>`
 
