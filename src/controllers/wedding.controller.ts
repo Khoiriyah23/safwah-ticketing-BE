@@ -12,6 +12,7 @@ import { defaultContent } from '../templates/types'
 import { checkSlug, normalizeSlug, suggestSlugs } from '../utils/weddingSlug'
 import { z } from 'zod'
 import { csvCell } from './application.controller'
+import { draftWeddingContent, getProvider } from '../services/aiDraft.service'
 import { signUploadParams } from '../services/upload.service'
 import { purgeWeddingPage } from '../services/weddingCache.service'
 import { watDateString } from '../utils/date'
@@ -973,5 +974,54 @@ export const getPublishedPage: RequestHandler<{ slug: string }> = async (req, re
     res.status(200).send(site.publishedHtml)
   } catch (error) {
     next(error)
+  }
+}
+const draftSchema = z.object({
+  brief: z
+    .string()
+    .trim()
+    .min(20, 'Tell us a little more about your wedding — a sentence or two is enough')
+    .max(2000),
+})
+
+// @route   POST /api/weddings/draft
+// @desc    Turns a couple's description into a filled-in starting point.
+//          Nothing is saved here: the draft comes back, the builder shows it,
+//          and the couple decides. A generation they dislike costs them a
+//          second attempt, not an overwritten site.
+export const draftWithAi: RequestHandler = async (req, res, next) => {
+  try {
+    if (!getProvider()) {
+      return res.status(503).json({
+        success: false,
+        message: 'Draft writing is not available right now. You can fill the form yourself.',
+      })
+    }
+
+    const parsed = draftSchema.safeParse(req.body)
+    if (!parsed.success) {
+      return res.status(400).json({
+        success: false,
+        message: parsed.error.issues[0]?.message ?? 'Tell us about your wedding first',
+      })
+    }
+
+    const draft = await draftWeddingContent(parsed.data.brief)
+
+    return res.status(200).json({
+      success: true,
+      templateId: draft.templateId,
+      templateReason: draft.templateReason,
+      content: draft.content,
+    })
+  } catch (error) {
+    // A provider being slow, overloaded or withdrawn is not a server fault
+    // the couple can do anything about, and it must not read like one. The
+    // real reason goes to the log; they get the form they already had.
+    console.error('[aiDraft]', error instanceof Error ? error.message : error)
+    return res.status(503).json({
+      success: false,
+      message: 'We could not write a draft just now. Please try again, or fill the form yourself.',
+    })
   }
 }

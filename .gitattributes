@@ -1,0 +1,5 @@
+# The repo is mixed CRLF and LF because nothing ever said which. Normalising
+# to LF in the repository keeps diffs honest and stops the "LF will be
+# replaced by CRLF" warning on every commit. Windows working copies are
+# unaffected.
+* text=auto eol=lf
