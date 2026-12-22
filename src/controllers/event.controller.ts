@@ -9,6 +9,7 @@ import {
   type FreeTierDecision,
 } from '../services/freeTier.service'
 import TicketTier, { ALLOWED_GROUP_SIZES } from '../models/TicketTier'
+import { checkPayoutReadiness } from '../services/organizerPayout.service'
 import * as emailService from '../services/email.service'
 import { resolveEventSlug } from '../utils/eventSlug'
 import { cleanCheckoutFields, cleanPostPurchaseUrl } from '../utils/checkoutExtras'
@@ -526,6 +527,29 @@ export const publishEvent: RequestHandler<{ eventId: string }> = async (req, res
         success: false,
         message: 'Cannot publish an event whose start date has already passed',
       })
+    }
+
+    // Step 5 — an event that will take money must have somewhere to send it.
+    //
+    // Checked here rather than at checkout because this is the last moment
+    // before strangers can pay. An organizer told now has an inconvenience;
+    // one told after fifty people have bought tickets has a crisis, and so
+    // do we. This is exactly what happened in December 2026.
+    //
+    // Only paid tiers need it — a free event settles nothing — and the check
+    // fails open, so a Paystack outage delays nobody's launch.
+    if (event.eventType !== 'invitation') {
+      const paidTiers = await TicketTier.countDocuments({ event: event._id, price: { $gt: 0 } })
+      if (paidTiers > 0) {
+        const payout = await checkPayoutReadiness(req.user!._id)
+        if (payout.blocked) {
+          return res.status(400).json({
+            success: false,
+            message: payout.message,
+            payoutBlocked: true,
+          })
+        }
+      }
     }
 
     // Free tier: use one of the organizer's free events and grant free guest capacity.

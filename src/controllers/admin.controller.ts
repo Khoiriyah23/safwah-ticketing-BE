@@ -5,6 +5,7 @@ import Event, { type IEvent } from '../models/Event'
 import Order, { type IOrder } from '../models/Order'
 import Ticket from '../models/Ticket'
 import OrganizerProfile, { type IOrganizerProfile } from '../models/OrganizerProfile'
+import { refreshAllPayoutVerifications } from '../services/organizerPayout.service'
 import GuestPackage from '../models/GuestPackage'
 import { deleteEventIfUncommitted } from '../services/eventDeletion.service'
 
@@ -564,8 +565,34 @@ export const getOrganizerPayoutSummary: RequestHandler = async (_req, res, next)
       entry.eventIds.add(event._id.toString())
     }
 
+    // Whether Paystack will actually settle to each of them.
+    //
+    // This screen says what an organizer is owed, so it is the screen where
+    // an organizer Paystack is refusing to pay must be visible. Without it,
+    // "Amount Due 10,000" reads as money on its way when it is money stuck,
+    // which is how a December 2026 payout went three days unnoticed.
+    const profiles = await OrganizerProfile.find({
+      user: { $in: Array.from(byOrganizer.keys()) },
+    })
+      .select('user paystack.subaccountCode paystack.payoutVerified paystack.payoutCheckedAt')
+      .lean()
+
+    const payoutByUser = new Map(profiles.map((p) => [p.user.toString(), p.paystack]))
+
     const organizers = Array.from(byOrganizer.values())
-      .map(({ eventIds, ...rest }) => ({ ...rest, eventCount: eventIds.size }))
+      .map(({ eventIds, ...rest }) => {
+        const paystack = payoutByUser.get(rest.organizerId)
+        return {
+          ...rest,
+          eventCount: eventIds.size,
+          hasSubaccount: Boolean(paystack?.subaccountCode),
+          // null means never checked, and is shown differently from false.
+          // Treating "we have not asked" as "Paystack said no" would put a
+          // warning beside every organizer onboarded before this existed.
+          payoutVerified: paystack?.payoutVerified ?? null,
+          payoutCheckedAt: paystack?.payoutCheckedAt ?? null,
+        }
+      })
       .sort((a, b) => b.totalAmountDue - a.totalAmountDue)
 
     res.status(200).json({ success: true, organizers })
@@ -904,6 +931,26 @@ export const deleteGuestPackage: RequestHandler<{ id: string }> = async (req, re
     }
 
     res.status(200).json({ success: true, message: 'Package deleted' })
+  } catch (error) {
+    next(error)
+  }
+}
+// @route   POST /api/admin/organizers/refresh-payouts
+// @desc    Re-asks Paystack whether it will settle to each organizer, and
+//          records the answer. Run it after verifying subaccounts in the
+//          Paystack dashboard, or any time the payouts screen looks wrong —
+//          nothing tells us when Paystack changes its mind.
+export const refreshOrganizerPayouts: RequestHandler = async (_req, res, next) => {
+  try {
+    const result = await refreshAllPayoutVerifications()
+    res.status(200).json({
+      success: true,
+      ...result,
+      message:
+        result.unverified > 0
+          ? `${result.unverified} organizer(s) cannot be paid by Paystack yet.`
+          : 'Every organizer with a bank account can be paid.',
+    })
   } catch (error) {
     next(error)
   }
