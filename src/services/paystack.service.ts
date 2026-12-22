@@ -31,6 +31,16 @@ export interface ResolvedAccount {
 export interface PaystackSubaccount {
   subaccount_code: string
   account_name?: string
+  /**
+   * Paystack's own verification of the subaccount. A subaccount can exist,
+   * be active, and still have this false — and while it is false Paystack
+   * holds the settlement rather than paying the organizer. It is NOT the
+   * same as our own account-name resolution passing.
+   */
+  is_verified?: boolean
+  active?: boolean
+  settlement_bank?: string
+  account_number?: string
   [key: string]: unknown
 }
 
@@ -94,6 +104,20 @@ export const createSubaccount = async ({
     account_number: accountNumber,
     percentage_charge: 0,
   })
+  return data.data
+}
+
+/**
+ * Reads a subaccount back from Paystack.
+ *
+ * The only way to learn whether Paystack will actually settle to an
+ * organizer. Nothing we store locally can answer that, because the answer
+ * changes on Paystack's side without telling us.
+ */
+export const fetchSubaccount = async (code: string): Promise<PaystackSubaccount> => {
+  const { data } = await paystackApi.get<PaystackResponse<PaystackSubaccount>>(
+    `/subaccount/${encodeURIComponent(code)}`
+  )
   return data.data
 }
 

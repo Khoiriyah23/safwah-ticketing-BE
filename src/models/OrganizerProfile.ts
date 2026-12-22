@@ -9,6 +9,19 @@ export interface OrganizerPaystackDetails {
   accountNumber: string | null
   accountName: string | null // verified account name from Paystack
   isVerified: boolean // true after Paystack subaccount is created successfully
+  /**
+   * Paystack's OWN verification of the subaccount, which is a different
+   * thing from isVerified above and the reason this field exists. A
+   * subaccount can be created, active, and carry a resolved account name
+   * while Paystack still refuses to settle to it. That happened in
+   * December 2026: an organizer's money sat in a pending settlement for
+   * days while this admin panel showed him a green tick.
+   *
+   * null means never checked — not the same as false, and must never be
+   * treated as a failure.
+   */
+  payoutVerified: boolean | null
+  payoutCheckedAt: Date | null
 }
 
 export interface IOrganizerProfile {
@@ -99,6 +112,16 @@ const organizerProfileSchema = new Schema<IOrganizerProfile, OrganizerProfileMod
       isVerified: {
         type: Boolean,
         default: false,
+      },
+      // Deliberately null by default. An organizer onboarded before this
+      // existed has not failed verification — nobody has asked yet.
+      payoutVerified: {
+        type: Boolean,
+        default: null,
+      },
+      payoutCheckedAt: {
+        type: Date,
+        default: null,
       },
     },
 
