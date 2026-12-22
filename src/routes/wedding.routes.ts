@@ -15,6 +15,7 @@ import {
   updateDraft,
 } from '../controllers/wedding.controller'
 import {
+  deleteRsvp,
   deleteWish,
   getPublishedPage,
   getUploadSignature,
@@ -72,6 +73,7 @@ router.post('/sites/:siteId/unpublish', protect, unpublishSite)
 router.delete('/sites/:siteId', protect, deleteSite)
 router.post('/sites/:siteId/upload-signature', protect, getUploadSignature)
 router.get('/sites/:siteId/rsvps', protect, listRsvps)
+router.delete('/sites/:siteId/rsvps/:rsvpId', protect, deleteRsvp)
 router.get('/sites/:siteId/wishes/manage', protect, listAllWishes)
 router.patch('/sites/:siteId/wishes/:wishId', protect, moderateWish)
 router.delete('/sites/:siteId/wishes/:wishId', protect, deleteWish)
