@@ -112,9 +112,9 @@ export const checkPayoutReadiness = async (
   return {
     ...status,
     message: status.blocked
-      ? 'Paystack has not finished verifying your payout account, so money from ticket sales ' +
-        'would be held rather than paid to you. Please contact Safwah support — this usually ' +
-        'clears quickly, and we would rather sort it now than after people have paid.'
+      ? 'Your event is live and you can start selling. Paystack is still verifying your payout ' +
+        'account, so your earnings are held until that clears. We have been told and are ' +
+        'handling it — there is nothing you need to do.'
       : null,
   }
 }

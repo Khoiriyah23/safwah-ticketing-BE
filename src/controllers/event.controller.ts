@@ -529,25 +529,48 @@ export const publishEvent: RequestHandler<{ eventId: string }> = async (req, res
       })
     }
 
-    // Step 5 — an event that will take money must have somewhere to send it.
+    // Step 5 — an event that will take money needs somewhere to send it.
     //
-    // Checked here rather than at checkout because this is the last moment
-    // before strangers can pay. An organizer told now has an inconvenience;
-    // one told after fifty people have bought tickets has a crisis, and so
-    // do we. This is exactly what happened in December 2026.
+    // Two different problems, deliberately treated differently.
     //
-    // Only paid tiers need it — a free event settles nothing — and the check
-    // fails open, so a Paystack outage delays nobody's launch.
+    // No bank account at all is fatal. Checkout hands Paystack an empty
+    // subaccount and the buyer's payment fails outright, so going live
+    // serves nobody — and the organizer is not waiting on us for this one,
+    // it is two minutes in their own settings.
+    //
+    // An unverified subaccount is not fatal. Tickets sell normally; Paystack
+    // simply holds the organizer's share until it verifies them. So the
+    // event goes live and we get told instead, because the fix is ours to
+    // make and an organizer should never wait on us to launch.
+    //
+    // Only paid tiers need any of this, and the check fails open, so a
+    // Paystack outage delays nobody.
+    let payoutWarning: string | null = null
     if (event.eventType !== 'invitation') {
       const paidTiers = await TicketTier.countDocuments({ event: event._id, price: { $gt: 0 } })
       if (paidTiers > 0) {
         const payout = await checkPayoutReadiness(req.user!._id)
-        if (payout.blocked) {
+
+        if (payout.blocked && !payout.subaccountCode) {
           return res.status(400).json({
             success: false,
             message: payout.message,
             payoutBlocked: true,
           })
+        }
+
+        if (payout.blocked) {
+          payoutWarning = payout.message
+          // Never awaited and never allowed to throw. An email provider
+          // having a bad morning must not fail somebody's launch.
+          emailService
+            .sendPayoutUnverifiedAlert({
+              organizerName: req.user!.fullName,
+              organizerEmail: req.user!.email,
+              eventTitle: event.title,
+              subaccountCode: payout.subaccountCode,
+            })
+            .catch((error) => console.error('[payoutAlert]', error))
         }
       }
     }
@@ -581,6 +604,10 @@ export const publishEvent: RequestHandler<{ eventId: string }> = async (req, res
       success: true,
       message: 'Event published successfully and is now visible to the public',
       event,
+      // Present only when Paystack has not verified the payout account. The
+      // event is live either way — this is a note, not a failure, and the
+      // builder can show it as a quiet banner rather than an error.
+      ...(payoutWarning ? { payoutWarning } : {}),
     })
   } catch (error) {
     next(error)
