@@ -14,6 +14,7 @@ import { z } from 'zod'
 import { csvCell } from './application.controller'
 import { draftWeddingContent, getProvider } from '../services/aiDraft.service'
 import { signUploadParams } from '../services/upload.service'
+import { recordRsvp } from '../services/weddingRsvp.service'
 import { purgeWeddingPage } from '../services/weddingCache.service'
 import { watDateString } from '../utils/date'
 
@@ -806,7 +807,7 @@ export const submitRsvp: RequestHandler<{ siteId: string }> = async (req, res, n
     }
 
     try {
-      await WeddingRsvp.create({
+      await recordRsvp({
         site: site._id,
         guestName: parsed.data.guestName,
         phone: parsed.data.phone || null,

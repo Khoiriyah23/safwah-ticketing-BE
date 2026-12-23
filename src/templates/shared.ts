@@ -404,7 +404,7 @@ export const MOTION_INIT = `
  */
 export const RSVP_ONCE = (siteId: string): string => `
     var rsvpKey='safwah_rsvp_'+${JSON.stringify(siteId)};
-    function rsvpRemember(){ try{ localStorage.setItem(rsvpKey,'1') }catch(e){} }
+    function rsvpRemember(){ if(form) form.reset(); try{ localStorage.setItem(rsvpKey,'1') }catch(e){} }
     (function(){
       // boarding-pass declares form without guaranteeing it exists, so this
       // checks rather than assuming every caller has already returned early.
@@ -423,7 +423,7 @@ export const RSVP_ONCE = (siteId: string): string => `
       out.appendChild(again);
     })();`
 
-export const SUBMISSION_ID_FIELD = '<input type="hidden" name="submissionId">'
+export const SUBMISSION_ID_FIELD = '<input type="hidden" name="submissionId" autocomplete="off">'
 
 export const SUBMISSION_ID_INIT = `(function(){
     var f=document.getElementById('rsvpForm'); if(!f) return;

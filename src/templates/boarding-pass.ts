@@ -766,6 +766,9 @@ ${showRsvp ? '<a class="sticky" href="#rsvp">RSVP</a>' : ''}
             wishForm.style.display='none';
             wishOut.className='note ok';
             wishOut.textContent=result.json.message||'Thank you';
+            // Emptied so a refresh cannot bring the old words back.
+            wishForm.reset();
+            var first=document.querySelector('#wishList .note'); if(first) first.remove();
           } else {
             wishOut.className='note err';
             wishOut.textContent=result.json.message||'Please check your message and try again';

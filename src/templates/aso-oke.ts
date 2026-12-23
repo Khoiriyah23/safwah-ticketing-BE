@@ -20,6 +20,7 @@ import {
   RSVP_ONCE,
   SUBMISSION_ID_INIT,
 } from './shared'
+import { ASO_OKE_CSS } from './flourish'
 
 /**
  * aso-oke — the woven template.
@@ -497,6 +498,9 @@ export const renderAsoOke: TemplateRenderer = ({
             form.style.display='none';
             out.className='note center ok';
             out.textContent=result.json.message||'Thank you';
+            // Emptied so a refresh cannot bring the old words back.
+            form.reset();
+            var first=document.querySelector('#wishList .note'); if(first) first.remove();
           } else {
             out.className='note center err';
             out.textContent=result.json.message||'Please check your message and try again';
@@ -830,6 +834,7 @@ footer{position:relative;z-index:3;margin-left:calc(var(--edge)*-1);min-height:7
 @media (max-width:520px){.row{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.open .strips i,.open .patch{transition:none}}
 ${MOTION_CSS}
+${ASO_OKE_CSS}
 </style>
 </head>
 <body>
@@ -862,7 +867,7 @@ ${contactsBlock}
 ${rsvpBlock}
 ${wishBlock}
 
-<footer>
+<footer data-reveal>
   ${strips}
   <div class="patch">
     ${names ? `<p>This cloth was woven for</p><p class="patch-names">${esc(names)}</p>` : ''}

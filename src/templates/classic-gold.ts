@@ -424,7 +424,10 @@ export const renderClassicGold: TemplateRenderer = ({ content, siteId, mode, api
           if(result.ok){
             form.style.display='none';
             out.className='note ok';
-            out.textContent=result.json.message||'Thank you';
+out.textContent=result.json.message||'Thank you';
+            // Emptied so a refresh cannot bring the old words back.
+            form.reset();
+            var first=document.querySelector('#wishList .note'); if(first) first.remove();
           } else {
             out.className='note err';
             out.textContent=result.json.message||'Please check your message and try again';
