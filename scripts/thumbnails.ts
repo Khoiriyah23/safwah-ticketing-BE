@@ -58,7 +58,13 @@ for (const template of listTemplates()) {
   const page = join(work, `${template.id}.html`)
   writeFileSync(
     page,
-    render({ content: sample, siteId: 'thumbnail', slug: template.id, mode: 'preview' }),
+    render({
+      content: sample,
+      siteId: 'thumbnail',
+      slug: template.id,
+      // Aso-oke's cover is its best picture, and only a live page has one.
+      mode: template.id === 'aso-oke' ? 'live' : 'preview',
+    }),
     'utf8',
   )
 
