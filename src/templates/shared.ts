@@ -289,8 +289,42 @@ export const FONT_OPTIONS = Object.entries(FONT_SETS).map(([value, set]) => ({
   label: set.label,
 }))
 
-export const fontsFor = (content: WeddingContent): FontSet =>
-  FONT_SETS[String(content.fonts ?? '')] ?? FONT_SETS.editorial
+/**
+ * Letters most of the headline faces above do not carry: the dotted vowels
+ * and s of Yoruba and Igbo, and n with a grave. The browser borrows a missing
+ * letter from another font, so a name like Ọláṣubòmí came out in two weights.
+ */
+const DOTTED = /[ẸẹỌọṢṣỊịỤụǸǹ]/
+
+/**
+ * What the names are set in instead, chosen to sit close to each style. Each
+ * was checked for every letter above. One weight each on purpose: with only
+ * that face loaded the browser uses it whatever weight a template asks for.
+ * Timeless is absent because its own face already has them all.
+ */
+const DOTTED_FACES: Record<string, { query: string; display: string }> = {
+  editorial: { query: 'family=Playfair:wght@700', display: '"Playfair",Georgia,serif' },
+  dramatic: { query: 'family=Noto+Serif+Display:wght@500', display: '"Noto Serif Display",Georgia,serif' },
+  warm: { query: 'family=Playfair:wght@500', display: '"Playfair",Georgia,serif' },
+  gentle: { query: 'family=Noto+Serif+Display:wght@400', display: '"Noto Serif Display",Georgia,serif' },
+  regal: { query: 'family=Cormorant:wght@600', display: '"Cormorant",Georgia,serif' },
+}
+
+export const fontsFor = (content: WeddingContent): FontSet => {
+  const asked = String(content.fonts ?? '')
+  const key = Object.hasOwn(FONT_SETS, asked) ? asked : 'editorial'
+  const set = FONT_SETS[key]
+
+  // NFC because some phones send Ọ as an O followed by a separate dot.
+  const names = [content.partner1, content.partner2, content.brideParents, content.groomParents]
+    .join(' ')
+    .normalize('NFC')
+  const face = DOTTED_FACES[key]
+  if (!face || !DOTTED.test(names)) return set
+
+  // The headline family is always first in a set's query, so only it is swapped.
+  return { ...set, display: face.display, query: set.query.replace(/^[^&]+/, face.query) }
+}
 
 export const coupleNames = (content: WeddingContent): string =>
   [content.partner1, content.partner2].filter(Boolean).join(' & ')
