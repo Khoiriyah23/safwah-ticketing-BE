@@ -636,29 +636,19 @@ export const renderAsoOke: TemplateRenderer = ({
   })();
   </script>`
 
-  // Shrinks the names until the longest single word fits. Without the script
-  // a very long name breaks onto a second line instead.
+  // Weaves the strip down the side as the guest reads.
   const pageScript = `
   <script>
   (function(){
-    var root=document.documentElement,h1=document.querySelector('.hero h1');
-    function fit(){
-      if(!h1) return;
-      h1.style.fontSize=''; h1.classList.add('measure');
-      var wide=0,s=h1.querySelectorAll('span'),i;
-      for(i=0;i<s.length;i++) wide=Math.max(wide,s[i].offsetWidth);
-      h1.classList.remove('measure');
-      if(wide>h1.clientWidth) h1.style.fontSize=(parseFloat(getComputedStyle(h1).fontSize)*h1.clientWidth/wide*.98)+'px';
-    }
+    var root=document.documentElement;
     function weave(){
       var room=root.scrollHeight-innerHeight;
       root.style.setProperty('--left',(room>0?Math.max(0,70-88*pageYOffset/room):0)+'%');
     }
-    fit(); weave();
+    weave();
     addEventListener('scroll',weave,{passive:true});
-    addEventListener('resize',function(){ fit(); weave() });
+    addEventListener('resize',weave);
     addEventListener('load',weave);
-    if(document.fonts&&document.fonts.ready) document.fonts.ready.then(fit);
   })();
   </script>`
 
@@ -712,7 +702,6 @@ p{overflow-wrap:break-word}
 h1{font-size:clamp(3rem,18vw,9.5rem);line-height:1.12;margin:0;overflow-wrap:anywhere}
 h1 span{display:block}
 h1 .amp{color:var(--accent);font-size:.6em;line-height:1.2}
-h1.measure span{width:min-content;overflow-wrap:normal}
 .hero dl{display:grid;grid-template-columns:auto 1fr;gap:.35rem 1.2rem}
 .hero dt{color:var(--accent)}
 .hero dd{margin:0;font-weight:600}

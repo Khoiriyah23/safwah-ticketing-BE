@@ -1,3 +1,4 @@
+import { FIT_NAMES } from './fitNames'
 import type { ScheduleItem, WeddingContent } from './content'
 
 /**
@@ -366,7 +367,7 @@ export const MOTION_CSS = `
   @keyframes sf-enter{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
 }`
 
-export const MOTION_INIT = `
+export const MOTION_INIT = `${FIT_NAMES}
   <script>
   (function(){
     try{
