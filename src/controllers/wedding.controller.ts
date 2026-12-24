@@ -14,6 +14,7 @@ import { z } from 'zod'
 import { csvCell } from './application.controller'
 import { draftWeddingContent, getProvider } from '../services/aiDraft.service'
 import { signUploadParams } from '../services/upload.service'
+import { recordRsvp } from '../services/weddingRsvp.service'
 import { purgeWeddingPage } from '../services/weddingCache.service'
 import { watDateString } from '../utils/date'
 
@@ -222,12 +223,19 @@ export const switchTemplate: RequestHandler<
     // Validating the old content against the new template strips anything it
     // does not accept; defaults fill in whatever the new template adds.
     const carried = schemaToZod(template, 'draft').safeParse(site.draftContent)
+    const kept = { ...((carried.success ? carried.data : {}) as Record<string, unknown>) }
+
+    // A colour still at the old design's default was never chosen by the
+    // couple, so the new design should arrive wearing its own.
+    for (const field of getTemplate(site.templateId)?.fields ?? []) {
+      if (field.type === 'color' && kept[field.key] === field.default) delete kept[field.key]
+    }
 
     site.templateId = template.id
     site.templateVersion = template.version
     site.draftContent = {
       ...defaultContent(template),
-      ...((carried.success ? carried.data : {}) as Record<string, unknown>),
+      ...kept,
     }
 
     await site.save()
@@ -806,7 +814,7 @@ export const submitRsvp: RequestHandler<{ siteId: string }> = async (req, res, n
     }
 
     try {
-      await WeddingRsvp.create({
+      await recordRsvp({
         site: site._id,
         guestName: parsed.data.guestName,
         phone: parsed.data.phone || null,

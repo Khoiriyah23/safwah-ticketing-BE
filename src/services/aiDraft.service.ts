@@ -238,6 +238,30 @@ export interface DraftProvider {
 
 const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models'
 
+/** Normal answers take about three seconds. Past this, nobody is still waiting. */
+const GEMINI_TIMEOUT_MS = 15_000
+const GEMINI_RETRY_DELAY_MS = 1_000
+
+/**
+ * One retry, and only on a 503.
+ *
+ * The lite model answers "experiencing high demand" intermittently, and it
+ * did so twice in testing. Nothing else is retried: a bad key or a spent
+ * quota fails the same way twice, and retrying a timeout doubles the wait.
+ */
+const fetchGemini = async (url: string, init: RequestInit): Promise<Response> => {
+  const attempt = () =>
+    fetch(url, { ...init, signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS) })
+
+  const first = await attempt()
+  if (first.status !== 503) return first
+
+  // Unread bodies hold their connection open.
+  await first.body?.cancel().catch(() => undefined)
+  await new Promise((resolve) => setTimeout(resolve, GEMINI_RETRY_DELAY_MS))
+  return attempt()
+}
+
 /**
  * Note the model choice. The heavier Gemini models took two to three minutes
  * on this task and chose worse colours; the lite model answers in about three
@@ -248,7 +272,7 @@ const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/models'
 const gemini = (apiKey: string, model: string): DraftProvider => ({
   name: `gemini:${model}`,
   async generate(prompt, schema) {
-    const response = await fetch(`${GEMINI_URL}/${model}:generateContent`, {
+    const response = await fetchGemini(`${GEMINI_URL}/${model}:generateContent`, {
       method: 'POST',
       headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({

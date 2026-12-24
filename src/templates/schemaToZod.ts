@@ -44,7 +44,8 @@ const base = (field: FieldDef): z.ZodTypeAny => {
     case 'textarea':
       return z.string().max(field.maxLength ?? 2000)
     case 'url':
-      return z.string().url().max(600)
+      // A web address only. url() on its own also accepts javascript: links.
+      return z.string().url().max(600).regex(/^https?:\/\//i, 'Use a link that starts with https://')
     case 'date':
       return z.string().regex(ISO_DATE, 'Use the date picker')
     case 'time':
