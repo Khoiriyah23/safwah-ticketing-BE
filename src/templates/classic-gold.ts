@@ -650,10 +650,11 @@ header.hero .tagline{margin:14px 0 0;font-size:1.02rem;opacity:.72}
 .faq summary::after{content:"+";float:right;color:var(--accent)}
 .faq details[open] summary::after{content:"\\2013"}
 .faq p{margin:10px 0 0;opacity:.8}
-.wishes{margin:26px 0 0}
-.wish{margin:0 0 18px;padding:18px 0 0;border-top:1px solid var(--line)}
-.wish:first-child{border-top:0;padding-top:0}
-.wish p{margin:0 0 8px}
+.wishes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:16px;margin:26px 0 0}
+/* Each wish is a small engraved card, with a second fine line inside the first. */
+.wish{margin:0;display:flex;flex-direction:column;gap:14px;padding:28px 24px;text-align:center;background:${p.card};
+  border:1px solid var(--accent);outline:1px solid var(--line);outline-offset:-7px}
+.wish p{margin:auto 0;white-space:pre-line;overflow-wrap:anywhere}
 .wish cite{font-style:normal;font-size:.8rem;letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
 
 .card{display:flex;border:1px solid var(--line);background:#fff;box-shadow:0 1px 0 var(--line)}

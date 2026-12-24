@@ -790,10 +790,13 @@ input,textarea{display:block;width:100%;min-height:48px;margin-top:.35rem;paddin
 .note{margin:1rem 0 0}
 .note.ok,.note.err{font-weight:600}
 .note.err::before{content:"Not sent. "}
-.wishes{max-width:36rem;margin-top:2rem}
-.wish{margin:0;border-top:1px solid var(--line);padding:1.1rem 0}
-.wish p{margin:0}
-.wish cite{font-style:normal;color:var(--accent)}
+.wishes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:1rem;max-width:44rem;margin-top:2rem}
+/* Each wish is a card with a hem of the couple's cloth. */
+.wish{margin:0;display:flex;flex-direction:column;gap:1rem;padding:0 1.3rem 1.3rem;border-radius:3px;overflow:hidden;
+  background:var(--card);box-shadow:0 8px 20px rgba(0,0,0,.18)}
+.wish::before{content:"";height:15px;margin:0 -1.3rem .3rem;background:var(--cloth) 0 -5px/48px auto}
+.wish p{margin:0;white-space:pre-line;overflow-wrap:anywhere}
+.wish cite{margin-top:auto;font:400 1.25rem/1.3 var(--display);color:var(--accent);overflow-wrap:anywhere}
 
 .strips{position:absolute;inset:0;display:flex}
 .strips i{flex:1;box-shadow:inset 1px 0 rgba(0,0,0,.45),inset -1px 0 rgba(0,0,0,.45)}
