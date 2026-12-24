@@ -19,6 +19,7 @@ import {
   RSVP_ONCE,
   SUBMISSION_ID_INIT,
 } from './shared'
+import { AURORA_CSS, auroraLetters, auroraLights } from './flourish'
 
 /**
  * aurora — the cinematic template.
@@ -442,8 +443,11 @@ export const renderAurora: TemplateRenderer = ({
           if(result.ok){
             form.style.display='none';
             out.className='note center ok';
-            out.textContent=result.json.message||'Thank you';
-          } else {
+out.textContent=result.json.message||'Thank you';
+            // Emptied so a refresh cannot bring the old words back.
+            form.reset();
+            var first=document.querySelector('#wishList .note'); if(first) first.remove();
+           } else {
             out.className='note center err';
             out.textContent=result.json.message||'Please check your message and try again';
             btn.disabled=false;
@@ -669,12 +673,14 @@ footer{text-align:center;padding:56px 26px 70px;border-top:1px solid var(--line)
   .sec{padding:58px 0}
 }
 ${MOTION_CSS}
+${AURORA_CSS}
+${preview ? '.js .hero h1,.js .hero .rule{animation:none}' : ''}
 </style>
 </head>
 <body>
 
 <header class="hero${hero ? '' : ' no-photo'}">
-  <div class="hero-media">${hero ? `<img src="${esc(hero)}" alt="${esc(names)}">` : ''}</div>
+  <div class="hero-media">${auroraLights(c, p.accent, p.bg)}${hero ? `<img src="${esc(hero)}" alt="${esc(names)}">` : ''}</div>
   <p class="lede">${esc(c.tagline || (preview ? 'Your short line' : 'You are invited'))}</p>
   <h1>${names ? esc(names) : ph(undefined, 'Your names')}</h1>
   <div class="rule"></div>
@@ -689,6 +695,7 @@ ${countdownBlock}
 ${venueBlock}
 ${scheduleBlock}
 ${storyBlock}
+${auroraLetters(c)}
 ${galleryBlock}
 ${dressBlock}
 ${faqBlock}

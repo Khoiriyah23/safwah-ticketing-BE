@@ -1,4 +1,5 @@
 import { BOARDING_FIELDS, COMMON_FIELDS, GROUPS, JOURNEY_GROUP, VERSES } from './fields'
+import { renderAsoOke } from './aso-oke'
 import { renderAurora } from './aurora'
 import { renderBoardingPass } from './boarding-pass'
 import { renderClassicGold } from './classic-gold'
@@ -16,7 +17,7 @@ import type { TemplateDef } from './types'
  * than a couple's failed publish on the morning of their wedding.
  */
 
-export type TemplateId = 'classic-gold' | 'boarding-pass' | 'aurora'
+export type TemplateId = 'classic-gold' | 'boarding-pass' | 'aurora' | 'aso-oke'
 
 /**
  * A template's own colours become the couple's starting point. They may
@@ -64,12 +65,23 @@ const TEMPLATES: (TemplateDef & { id: TemplateId })[] = [
     groups: GROUPS,
     fields: withColours('#C9A86A', '#121019'),
   },
+  {
+    id: 'aso-oke',
+    name: 'Aso-Oke',
+    description:
+      'Rich and woven. The invitation opens like folded cloth, in a pattern made from the couple\'s own names and colours.',
+    version: 1,
+    thumbnail: '/templates/aso-oke.png',
+    groups: GROUPS,
+    fields: withColours('#FFB3BD', '#7A1030'),
+  },
 ]
 
 const RENDERERS: Record<TemplateId, TemplateRenderer> = {
   'classic-gold': renderClassicGold,
   'boarding-pass': renderBoardingPass,
-  aurora: renderAurora,
+  'aurora': renderAurora,
+  'aso-oke': renderAsoOke,
 }
 
 // Keyed by plain string, deliberately. A template id arriving in a request or
