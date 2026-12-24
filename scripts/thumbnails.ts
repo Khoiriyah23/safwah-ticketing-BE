@@ -76,6 +76,8 @@ for (const template of listTemplates()) {
       '--headless',
       '--disable-gpu',
       '--hide-scrollbars',
+      // Everything in its finished place, not caught halfway through moving.
+      '--force-prefers-reduced-motion',
       `--window-size=${WIDTH},${HEIGHT}`,
       // Lets the webfonts arrive before the shutter. Without it the shot is
       // taken in Times New Roman.

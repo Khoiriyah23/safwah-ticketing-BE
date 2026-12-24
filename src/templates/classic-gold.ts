@@ -120,7 +120,7 @@ export const renderClassicGold: TemplateRenderer = ({ content, siteId, mode, api
     has(c.brideParents) || has(c.groomParents)
       ? `
     <section class="wrap sec">
-      <p class="label">With the blessing of</p>
+      <p class="label center">With the blessing of</p>
       <div class="families">
         ${has(c.brideParents) ? `<p>${esc(c.brideParents)}</p>` : ''}
         ${has(c.brideParents) && has(c.groomParents) ? '<span class="amp">&amp;</span>' : ''}

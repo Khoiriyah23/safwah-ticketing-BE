@@ -674,6 +674,7 @@ footer{text-align:center;padding:56px 26px 70px;border-top:1px solid var(--line)
 }
 ${MOTION_CSS}
 ${AURORA_CSS}
+${preview ? '.js .hero h1,.js .hero .rule{animation:none}' : ''}
 </style>
 </head>
 <body>

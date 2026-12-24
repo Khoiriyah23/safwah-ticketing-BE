@@ -223,12 +223,19 @@ export const switchTemplate: RequestHandler<
     // Validating the old content against the new template strips anything it
     // does not accept; defaults fill in whatever the new template adds.
     const carried = schemaToZod(template, 'draft').safeParse(site.draftContent)
+    const kept = { ...((carried.success ? carried.data : {}) as Record<string, unknown>) }
+
+    // A colour still at the old design's default was never chosen by the
+    // couple, so the new design should arrive wearing its own.
+    for (const field of getTemplate(site.templateId)?.fields ?? []) {
+      if (field.type === 'color' && kept[field.key] === field.default) delete kept[field.key]
+    }
 
     site.templateId = template.id
     site.templateVersion = template.version
     site.draftContent = {
       ...defaultContent(template),
-      ...((carried.success ? carried.data : {}) as Record<string, unknown>),
+      ...kept,
     }
 
     await site.save()

@@ -26,7 +26,8 @@ export const GROUPS: TemplateGroup[] = [
  * its source. The whole entry is stored with the site at publish, so editing
  * this list can never change a site that is already live.
  *
- * Qur'anic text here is PENDING REVIEW by someone qualified before launch.
+ * The founder checked the Qur'anic text in December 2026. Anything added later
+ * needs the same check before it is offered.
  * Bible text is King James Version, which is public domain — modern
  * translations are copyrighted and would need a licence.
  */
@@ -78,7 +79,7 @@ export const BOARDING_FIELDS: FieldDef[] = [
   { key: 'boardingNote', label: 'Line under the barcode', group: 'journey', type: 'text', maxLength: 80, placeholder: 'Strictly by invitation' },
 ]
 
-export const COMMON_FIELDS: FieldDef[] = [  { key: 'rsvpEnabled', label: 'Collect RSVPs', group: 'settings', type: 'boolean', default: true },
+export const COMMON_FIELDS: FieldDef[] = [
   // Couple
   { key: 'partner1', label: "Groom's name", group: 'couple', type: 'text', required: true, maxLength: 40, placeholder: 'Yusuf' },
   { key: 'partner2', label: "Bride's name", group: 'couple', type: 'text', required: true, maxLength: 40, placeholder: 'Aisha' },
@@ -234,7 +235,7 @@ export const COMMON_FIELDS: FieldDef[] = [  { key: 'rsvpEnabled', label: 'Collec
     addLabel: 'Add a contact',
     itemFields: [
       { key: 'name', label: 'Name', type: 'text', maxLength: 80, placeholder: 'Mrs. Islamiyah Imran' },
-      { key: 'phone', label: 'Phone', type: 'text', maxLength: 24, placeholder: '0703 351 9642' },
+      { key: 'phone', label: 'Phone', type: 'text', maxLength: 24, placeholder: '0800 000 0000' },
       { key: 'role', label: 'Which side', type: 'text', maxLength: 40, placeholder: "Bride's family" },
     ],
   },
